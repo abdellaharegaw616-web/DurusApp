@@ -78,7 +78,7 @@ function mapSupabaseToLesson(row: any): Lesson {
     transcriptEn: row.transcript_en || '',
     transcriptAr: row.transcript_ar || '',
     transcriptAm: row.transcript_am || '',
-    telegramPostUrl: row.telegram_post_url || 'https://t.me/ABUJUWEYRIYAA',
+    telegramPostUrl: row.telegram_post_url || 'https://t.me/Mehabetu_aselefyah',
     isSample: true, // Type constraint from Phase 1
     isFeatured: row.is_featured || false,
   };

@@ -3,7 +3,7 @@
 > **Authentic Islamic Learning Platform**  
 > *Audio Durus • PDF Library • Multilingual • Supabase Backend • Community-Connected*
 
-Official Telegram Channel: [https://t.me/ABUJUWEYRIYAA](https://t.me/ABUJUWEYRIYAA)  
+Official Telegram Channel: [https://t.me/Mehabetu_aselefyah](https://t.me/Mehabetu_aselefyah)  
 Android Package: `com.nooralhuda.durus`  
 Expo SDK: `58` (React Native `0.88`, React `19.3`)  
 Backend: Supabase PostgreSQL with Row Level Security (RLS)
@@ -29,7 +29,7 @@ Backend: Supabase PostgreSQL with Row Level Security (RLS)
 - **Custom Noor Al-Huda Brand Logo**: Open book on a rehal, pointed arch motif, and verified Arabic lettering.
 - **Brand Assets**: Full set of 1024×1024 icons, splash screens, adaptive icons, and favicons.
 - **Multilingual Support**: Extensible `LanguageProvider` supporting English (`en`), Arabic (`ar` with RTL), and Amharic (`am`).
-- **Telegram Shortcut**: Native `tg://resolve?domain=ABUJUWEYRIYAA` with web fallback to `https://t.me/ABUJUWEYRIYAA`.
+- **Telegram Shortcut**: Native `tg://resolve?domain=Mehabetu_aselefyah` with web fallback to `https://t.me/Mehabetu_aselefyah`.
 
 ### Phase 2: Complete Mobile User Interface (11 Screens)
 1. **Home Screen**: Islamic hero wisdom banner, category grid, live and featured lessons, continue listening card, and Telegram banner.

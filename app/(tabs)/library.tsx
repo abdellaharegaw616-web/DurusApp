@@ -1,26 +1,26 @@
-import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
+import {
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LessonCard } from '@/components/LessonCard';
 import { EmptyView, LoadingView } from '@/components/StateViews';
 import { TelegramBanner } from '@/components/TelegramBanner';
 
 import { Palette } from '@/constants/Colors';
-import { Typography, Spacing } from '@/constants/Theme';
-import { useLanguage } from '@/i18n/LanguageContext';
-import { useBookmarks } from '@/context/BookmarkContext';
 import { SAMPLE_LESSONS } from '@/constants/sampleData';
+import { Spacing, Typography } from '@/constants/Theme';
+import { useBookmarks } from '@/context/BookmarkContext';
+import { useLanguage } from '@/i18n/LanguageContext';
 
 type LibraryTab = 'saved' | 'history';
 

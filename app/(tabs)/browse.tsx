@@ -1,25 +1,25 @@
-import React, { useState, useMemo } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Ionicons } from '@expo/vector-icons';
+import { useMemo, useState } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { SearchInput } from '@/components/SearchInput';
 import { CategoryChip } from '@/components/CategoryChip';
-import { TelegramBanner } from '@/components/TelegramBanner';
+import { SearchInput } from '@/components/SearchInput';
 import { EmptyView } from '@/components/StateViews';
+import { TelegramBanner } from '@/components/TelegramBanner';
 
 import { Palette } from '@/constants/Colors';
-import { Typography, Spacing } from '@/constants/Theme';
-import { categoryService } from '@/services/categoryService';
+import { Spacing, Typography } from '@/constants/Theme';
 import { useLanguage } from '@/i18n/LanguageContext';
+import { categoryService } from '@/services/categoryService';
 
 export default function BrowseScreen() {
   const router = useRouter();
@@ -37,14 +37,14 @@ export default function BrowseScreen() {
         language === 'ar'
           ? cat.titleAr
           : language === 'am'
-          ? cat.titleAm
-          : cat.titleEn;
+            ? cat.titleAm
+            : cat.titleEn;
       const desc =
         language === 'ar'
           ? cat.descriptionAr
           : language === 'am'
-          ? cat.descriptionAm
-          : cat.descriptionEn;
+            ? cat.descriptionAm
+            : cat.descriptionEn;
 
       return (
         title.toLowerCase().includes(q) ||

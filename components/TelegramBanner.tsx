@@ -39,7 +39,7 @@ export const TelegramBanner: React.FC<TelegramBannerProps> = ({ compact = false 
         </View>
         <View style={styles.textWrap}>
           <Text style={styles.title}>{t('joinTelegram')}</Text>
-          <Text style={styles.handle}>https://t.me/ABUJUWEYRIYAA</Text>
+          <Text style={styles.handle}>{OFFICIAL_TELEGRAM_URL}</Text>
         </View>
       </View>
       <TouchableOpacity
