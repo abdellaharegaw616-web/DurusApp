@@ -19,6 +19,7 @@ import { ErrorView } from '@/components/StateViews';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { lessonService } from '@/services/lessonService';
+import { progressService, ListeningProgress, ReadingProgress } from '@/services/progressService';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { usePlayer } from '@/context/PlayerContext';
@@ -31,8 +32,17 @@ export default function LessonDetailsScreen() {
   const { isBookmarked, toggleBookmark } = useBookmarks();
   const { playLesson, currentLesson, isPlaying, togglePlayPause } = usePlayer();
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [listeningProgress, setListeningProgress] = useState<ListeningProgress | null>(null);
+  const [readingProgress, setReadingProgress] = useState<ReadingProgress | null>(null);
 
   const lesson = lessonService.getLessonById(id || '');
+
+  React.useEffect(() => {
+    if (lesson?.id) {
+      progressService.getListeningProgress(lesson.id).then(setListeningProgress);
+      progressService.getReadingProgress(lesson.id).then(setReadingProgress);
+    }
+  }, [lesson?.id]);
 
   if (!lesson) {
     return (
@@ -207,6 +217,27 @@ export default function LessonDetailsScreen() {
             )}
           </View>
         </View>
+
+        {/* Saved Progress Card (Cloud / Local) */}
+        {(listeningProgress || readingProgress) && (
+          <View style={styles.progressBanner}>
+            <Ionicons name="bookmark" size={16} color={Palette.gold} />
+            <View style={styles.progressBannerTexts}>
+              {listeningProgress && (
+                <Text style={styles.progressBannerText}>
+                  Audio progress: {Math.floor(listeningProgress.positionSeconds / 60)}m / {Math.floor(listeningProgress.durationSeconds / 60)}m
+                  {listeningProgress.isCompleted ? ' (Completed)' : ''}
+                </Text>
+              )}
+              {readingProgress && (
+                <Text style={styles.progressBannerText}>
+                  Reading progress: Page {readingProgress.lastPage} of {readingProgress.totalPages}
+                  {readingProgress.isCompleted ? ' (Completed)' : ''}
+                </Text>
+              )}
+            </View>
+          </View>
+        )}
 
         {/* Media Interaction Buttons */}
         <View style={styles.actionsWrap}>
@@ -563,5 +594,24 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.bold,
     color: Palette.darkText,
     marginBottom: Spacing.sm,
+  },
+  progressBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: '#FEF9C3',
+    borderWidth: 1,
+    borderColor: '#FEF08A',
+    borderRadius: Spacing.buttonRadius,
+    padding: Spacing.sm + 2,
+    marginBottom: Spacing.md,
+  },
+  progressBannerTexts: {
+    flex: 1,
+  },
+  progressBannerText: {
+    fontSize: Typography.fontSizes.xs + 1,
+    color: '#854D0E',
+    fontWeight: '600',
   },
 });

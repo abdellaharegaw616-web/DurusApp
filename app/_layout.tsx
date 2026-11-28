@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { AuthProvider } from '@/context/AuthContext';
 import { LanguageProvider } from '@/i18n/LanguageContext';
 import { BookmarkProvider } from '@/context/BookmarkContext';
 import { PlayerProvider } from '@/context/PlayerContext';
@@ -45,13 +46,15 @@ export default function RootLayout() {
   }
 
   return (
-    <LanguageProvider>
-      <BookmarkProvider>
-        <PlayerProvider>
-          <RootLayoutNav />
-        </PlayerProvider>
-      </BookmarkProvider>
-    </LanguageProvider>
+    <AuthProvider>
+      <LanguageProvider>
+        <BookmarkProvider>
+          <PlayerProvider>
+            <RootLayoutNav />
+          </PlayerProvider>
+        </BookmarkProvider>
+      </LanguageProvider>
+    </AuthProvider>
   );
 }
 

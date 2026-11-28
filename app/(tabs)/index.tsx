@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -6,6 +6,8 @@ import {
   Text,
   TouchableOpacity,
   SafeAreaView,
+  RefreshControl,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -17,13 +19,16 @@ import { CategoryChip } from '@/components/CategoryChip';
 import { LessonCard } from '@/components/LessonCard';
 import { SectionHeader } from '@/components/SectionHeader';
 import { TelegramBanner } from '@/components/TelegramBanner';
+import { EmptyView, ErrorView } from '@/components/StateViews';
 
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { categoryService } from '@/services/categoryService';
 import { lessonService } from '@/services/lessonService';
+import { isSupabaseConfigured } from '@/services/supabase';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { usePlayer } from '@/context/PlayerContext';
+import { Category, Lesson } from '@/types';
 import { openOfficialTelegram } from '@/utils/openTelegram';
 
 export default function HomeScreen() {
@@ -32,8 +37,53 @@ export default function HomeScreen() {
   const { currentLesson, isPlaying, togglePlayPause } = usePlayer();
   const [searchQuery, setSearchQuery] = useState('');
 
-  const categories = categoryService.getAllCategories();
-  const featuredLessons = lessonService.getFeaturedLessons();
+  const [categories, setCategories] = useState<Category[]>(categoryService.getAllCategories());
+  const [featuredLessons, setFeaturedLessons] = useState<Lesson[]>(lessonService.getFeaturedLessons());
+  const [isLoading, setIsLoading] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [backendError, setBackendError] = useState<string | null>(null);
+
+  const configured = isSupabaseConfigured();
+
+  const loadData = useCallback(async () => {
+    setBackendError(null);
+    try {
+      const [catResult, lessonResult] = await Promise.all([
+        categoryService.fetchCategories(),
+        lessonService.fetchPublishedLessons(),
+      ]);
+
+      if (catResult.categories.length > 0) {
+        setCategories(catResult.categories);
+      }
+      if (catResult.error) {
+        setBackendError(catResult.error);
+      }
+
+      if (lessonResult.lessons.length > 0) {
+        setFeaturedLessons(lessonResult.lessons.filter((l) => l.isFeatured || true).slice(0, 5));
+      } else if (lessonResult.isFromSupabase && !lessonResult.error) {
+        // Authentic empty state from Supabase
+        setFeaturedLessons([]);
+      }
+      if (lessonResult.error && !catResult.error) {
+        setBackendError(lessonResult.error);
+      }
+    } catch (err: any) {
+      setBackendError(err?.message || 'Failed to fetch backend data');
+    }
+  }, []);
+
+  useEffect(() => {
+    setIsLoading(true);
+    loadData().finally(() => setIsLoading(false));
+  }, [loadData]);
+
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    await loadData();
+    setIsRefreshing(false);
+  };
 
   const handleSearchSubmit = () => {
     router.push({
@@ -64,6 +114,14 @@ export default function HomeScreen() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            tintColor={Palette.forestGreen}
+            colors={[Palette.forestGreen]}
+          />
+        }
       >
         {/* Top Header */}
         <View style={styles.header}>
@@ -90,6 +148,29 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Backend Environment Indicator Badge */}
+        <View style={styles.envBanner}>
+          <View
+            style={[
+              styles.envDot,
+              { backgroundColor: configured ? '#16A34A' : '#D97706' },
+            ]}
+          />
+          <Text style={styles.envBannerText}>
+            {configured
+              ? 'Supabase Backend Connected • Row Level Security Active'
+              : 'Demo Mode (Sample Lessons) • Supabase unconfigured in .env'}
+          </Text>
+        </View>
+
+        {/* Backend Warning if Network Error */}
+        {backendError && (
+          <View style={styles.errorBanner}>
+            <Ionicons name="warning-outline" size={16} color="#DC2626" />
+            <Text style={styles.errorBannerText}>{backendError}</Text>
+          </View>
+        )}
 
         {/* Hero Islamic Wisdom Banner */}
         <View style={styles.heroCard}>
@@ -196,20 +277,35 @@ export default function HomeScreen() {
           onSeeAll={() => router.push('/(tabs)/browse')}
           showSeeAll={true}
         />
-        <View style={styles.featuredList}>
-          {featuredLessons.map((lesson) => (
-            <LessonCard
-              key={lesson.id}
-              lesson={lesson}
-              onPress={() =>
-                router.push({
-                  pathname: '/lesson/[id]',
-                  params: { id: lesson.id },
-                })
-              }
-            />
-          ))}
-        </View>
+
+        {isLoading && featuredLessons.length === 0 ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator size="small" color={Palette.forestGreen} />
+            <Text style={styles.loadingText}>Fetching published lessons...</Text>
+          </View>
+        ) : featuredLessons.length === 0 ? (
+          <EmptyView
+            title="No Published Lessons Yet"
+            subtitle="There are currently no published lessons in the connected database."
+            onAction={loadData}
+            actionTitle="Refresh"
+          />
+        ) : (
+          <View style={styles.featuredList}>
+            {featuredLessons.map((lesson) => (
+              <LessonCard
+                key={lesson.id}
+                lesson={lesson}
+                onPress={() =>
+                  router.push({
+                    pathname: '/lesson/[id]',
+                    params: { id: lesson.id },
+                  })
+                }
+              />
+            ))}
+          </View>
+        )}
 
         {/* Telegram Community Banner */}
         <TelegramBanner compact={false} />
@@ -218,7 +314,7 @@ export default function HomeScreen() {
         <View style={styles.sampleDisclaimer}>
           <Ionicons name="information-circle-outline" size={16} color={Palette.mutedText} />
           <Text style={styles.sampleDisclaimerText}>
-            {t('sampleNotice')} • Durus v2.0
+            {configured ? 'Durus Production v3.0 • Supabase PostgreSQL' : `${t('sampleNotice')} • Durus v3.0`}
           </Text>
         </View>
       </ScrollView>
@@ -240,7 +336,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.xs,
   },
   headerActions: {
     flexDirection: 'row',
@@ -266,6 +362,46 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#E5E7EB',
+  },
+  envBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.white,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    marginBottom: Spacing.md,
+  },
+  envDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  envBannerText: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.darkText,
+    fontWeight: '600',
+    flex: 1,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    marginBottom: Spacing.md,
+  },
+  errorBannerText: {
+    fontSize: Typography.fontSizes.xs + 1,
+    color: '#991B1B',
+    flex: 1,
   },
   heroCard: {
     backgroundColor: Palette.forestGreen,
@@ -299,15 +435,17 @@ const styles = StyleSheet.create({
     width: 60,
     height: 2,
     backgroundColor: Palette.gold,
-    marginVertical: Spacing.sm + 2,
+    marginVertical: Spacing.md,
   },
   heroSubText: {
-    color: Palette.goldLight,
-    fontSize: Typography.fontSizes.xs + 1,
+    color: '#E0E7FF',
+    fontSize: Typography.fontSizes.sm,
     textAlign: 'center',
+    opacity: 0.9,
+    lineHeight: 18,
   },
   searchSection: {
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.lg,
   },
   searchSubmitBtn: {
     flexDirection: 'row',
@@ -315,8 +453,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: Palette.forestGreen,
     paddingVertical: 10,
+    paddingHorizontal: Spacing.lg,
     borderRadius: Spacing.buttonRadius,
-    marginTop: Spacing.sm,
+    marginTop: Spacing.xs + 2,
     gap: 6,
   },
   searchSubmitText: {
@@ -330,69 +469,86 @@ const styles = StyleSheet.create({
   sectionTitleSmall: {
     fontSize: Typography.fontSizes.sm,
     fontWeight: Typography.fontWeights.bold,
-    color: Palette.forestGreen,
-    marginBottom: Spacing.xs,
+    color: Palette.mutedText,
+    marginBottom: Spacing.xs + 2,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   continueCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Palette.forestGreen,
+    backgroundColor: Palette.white,
     borderRadius: Spacing.cardRadius,
     padding: Spacing.md,
     borderWidth: 1,
-    borderColor: Palette.gold,
+    borderColor: '#E5E7EB',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+    elevation: 1,
   },
   continueIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(200, 169, 81, 0.25)',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Palette.forestGreen,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: Spacing.md,
   },
   continueMeta: {
     flex: 1,
-    marginRight: Spacing.sm,
   },
   continueTitle: {
-    fontSize: Typography.fontSizes.sm + 1,
+    fontSize: Typography.fontSizes.base,
     fontWeight: Typography.fontWeights.bold,
-    color: Palette.white,
+    color: Palette.darkText,
   },
   continueTeacher: {
-    fontSize: Typography.fontSizes.xs,
-    color: Palette.goldLight,
+    fontSize: Typography.fontSizes.xs + 1,
+    color: Palette.mutedText,
     marginTop: 2,
   },
   continuePlayBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Palette.gold,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Palette.forestGreen,
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: Spacing.sm,
   },
   categoriesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    marginBottom: Spacing.xl,
   },
   featuredList: {
-    marginBottom: Spacing.md,
+    gap: Spacing.md,
+    marginBottom: Spacing.xl,
+  },
+  loadingWrap: {
+    paddingVertical: Spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  loadingText: {
+    fontSize: Typography.fontSizes.sm,
+    color: Palette.mutedText,
   },
   sampleDisclaimer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: Spacing.lg,
     gap: 6,
+    paddingVertical: Spacing.md,
+    opacity: 0.7,
   },
   sampleDisclaimerText: {
     fontSize: Typography.fontSizes.xs,
     color: Palette.mutedText,
-    fontStyle: 'italic',
   },
 });

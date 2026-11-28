@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Lesson } from '@/types';
 import { SAMPLE_LESSONS } from '@/constants/sampleData';
+import { progressService } from '@/services/progressService';
 
 interface PlayerContextType {
   currentLesson: Lesson | null;
@@ -60,6 +61,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (timer) clearInterval(timer);
     };
   }, [isPlaying, playbackSpeed, duration]);
+
+  // Persist listening progress to Supabase / local storage
+  useEffect(() => {
+    if (currentLesson?.id && position > 0) {
+      const isCompleted = duration > 0 && position >= duration - 5;
+      progressService.saveListeningProgress(currentLesson.id, position, duration, isCompleted);
+    }
+  }, [isPlaying, Math.floor(position / 10), currentLesson?.id]);
 
   const playLesson = (lesson: Lesson) => {
     setCurrentLesson(lesson);

@@ -16,6 +16,7 @@ import { ErrorView } from '@/components/StateViews';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { lessonService } from '@/services/lessonService';
+import { progressService } from '@/services/progressService';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { openOfficialTelegram, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
 
@@ -29,8 +30,24 @@ export default function PdfViewerScreen() {
   const [readerTheme, setReaderTheme] = useState<ReaderTheme>('day');
   const [fontSizeOffset, setFontSizeOffset] = useState<number>(0);
   const [downloadFeedback, setDownloadFeedback] = useState<boolean>(false);
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const lesson = lessonService.getLessonById(id || '');
+
+  React.useEffect(() => {
+    if (lesson?.id) {
+      progressService.getReadingProgress(lesson.id).then((p) => {
+        if (p) setCurrentPage(p.lastPage);
+      });
+    }
+  }, [lesson?.id]);
+
+  React.useEffect(() => {
+    if (lesson?.id) {
+      const totalPages = lesson.media.pdfPageCount || 10;
+      progressService.saveReadingProgress(lesson.id, currentPage, totalPages, currentPage >= totalPages);
+    }
+  }, [currentPage, lesson?.id]);
 
   if (!lesson) {
     return (
