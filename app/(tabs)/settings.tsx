@@ -18,8 +18,8 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/Button';
 import { Palette } from '@/constants/Colors';
 import { Spacing, Typography } from '@/constants/Theme';
-import { useBookmarks } from '@/context/BookmarkContext';
 import { useAuth } from '@/context/AuthContext';
+import { useBookmarks } from '@/context/BookmarkContext';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { checkSupabaseHealth, HealthCheckResult } from '@/services/supabase';
 import { SupportedLanguage } from '@/types';
@@ -362,8 +362,8 @@ export default function SettingsScreen() {
                     authSubmitting
                       ? 'Please wait...'
                       : isRegisterMode
-                      ? 'Create Account'
-                      : 'Sign In'
+                        ? 'Create Account'
+                        : 'Sign In'
                   }
                   variant="primary"
                   onPress={handleAuthSubmit}

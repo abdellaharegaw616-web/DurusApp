@@ -54,7 +54,7 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
   }
 
   try {
-    const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((_, reject) =>
+    const timeoutPromise = new Promise<{ data: null; error: { message: string; code?: string } }>((_, reject) =>
       setTimeout(() => reject(new Error('Connection timed out after 5000ms')), 5000)
     );
 
@@ -62,7 +62,24 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
       .from('categories')
       .select('count', { count: 'exact', head: true });
 
-    await Promise.race([queryPromise, timeoutPromise]);
+    const result: any = await Promise.race([queryPromise, timeoutPromise]);
+
+    if (result?.error) {
+      if (result.error.code === 'PGRST205') {
+        return {
+          isConfigured: true,
+          isConnected: true,
+          error: 'Connected to Supabase, but database tables are not yet created. Please run the SQL migrations in Supabase SQL Editor.',
+          url: supabaseUrl,
+        };
+      }
+      return {
+        isConfigured: true,
+        isConnected: false,
+        error: result.error.message || 'Error communicating with Supabase',
+        url: supabaseUrl,
+      };
+    }
 
     return {
       isConfigured: true,
