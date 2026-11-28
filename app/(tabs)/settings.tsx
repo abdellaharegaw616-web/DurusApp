@@ -499,7 +499,7 @@ export default function SettingsScreen() {
                 <Ionicons name="paper-plane" size={24} color={Palette.white} />
               </View>
               <View style={styles.telegramInfo}>
-                <Text style={styles.telegramTitle}>Ya Selefiyochi Mesjid | የሰለፊዮች መስጂድ</Text>
+                <Text style={styles.telegramTitle}>Mehabetu Aselefyah | መሓበቱ አሰለፍያህ</Text>
                 <Text style={styles.telegramUrl}>{OFFICIAL_TELEGRAM_URL}</Text>
               </View>
             </View>

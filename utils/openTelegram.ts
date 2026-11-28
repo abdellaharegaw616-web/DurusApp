@@ -1,8 +1,8 @@
 import { Linking, Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 
-export const OFFICIAL_TELEGRAM_URL = 'https://t.me/ya_selefiyochi_mesjid';
-export const OFFICIAL_TELEGRAM_USERNAME = 'ya_selefiyochi_mesjid';
+export const OFFICIAL_TELEGRAM_URL = 'https://t.me/Mehabetu_aselefyah';
+export const OFFICIAL_TELEGRAM_USERNAME = 'Mehabetu_aselefyah';
 export const TELEGRAM_CHANNEL_DEEP_LINK = `tg://resolve?domain=${OFFICIAL_TELEGRAM_USERNAME}`;
 
 /**
@@ -22,8 +22,8 @@ export function isValidTelegramUrl(url?: string | null): boolean {
 /**
  * Converts an HTTPS Telegram URL into a native app deep-link (tg://) if applicable.
  * Supports channel links and individual post links:
- * - https://t.me/ya_selefiyochi_mesjid -> tg://resolve?domain=ya_selefiyochi_mesjid
- * - https://t.me/ya_selefiyochi_mesjid/123 -> tg://resolve?domain=ya_selefiyochi_mesjid&post=123
+ * - https://t.me/Mehabetu_aselefyah -> tg://resolve?domain=Mehabetu_aselefyah
+ * - https://t.me/Mehabetu_aselefyah/123 -> tg://resolve?domain=Mehabetu_aselefyah&post=123
  */
 export function getTelegramDeepLink(url: string): string | null {
   try {
