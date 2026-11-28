@@ -3,16 +3,28 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
-import { SampleLesson } from '@/types';
+import { Lesson } from '@/types';
 import { useLanguage } from '@/i18n/LanguageContext';
+import { useBookmarks } from '@/context/BookmarkContext';
+import { usePlayer } from '@/context/PlayerContext';
 
 interface LessonCardProps {
-  lesson: SampleLesson;
+  lesson: Lesson;
   onPress: () => void;
+  showBookmarkButton?: boolean;
 }
 
-export const LessonCard: React.FC<LessonCardProps> = ({ lesson, onPress }) => {
+export const LessonCard: React.FC<LessonCardProps> = ({
+  lesson,
+  onPress,
+  showBookmarkButton = true,
+}) => {
   const { language, t } = useLanguage();
+  const { isBookmarked, toggleBookmark } = useBookmarks();
+  const { currentLesson, isPlaying, playLesson, togglePlayPause } = usePlayer();
+
+  const isCurrentPlaying = currentLesson?.id === lesson.id && isPlaying;
+  const bookmarked = isBookmarked(lesson.id);
 
   const title =
     language === 'ar'
@@ -23,10 +35,24 @@ export const LessonCard: React.FC<LessonCardProps> = ({ lesson, onPress }) => {
 
   const teacher =
     language === 'ar'
-      ? lesson.teacherAr
+      ? lesson.teacher.nameAr
       : language === 'am'
-      ? lesson.teacherAm
-      : lesson.teacherEn;
+      ? lesson.teacher.nameAm
+      : lesson.teacher.nameEn;
+
+  const handlePlayToggle = (e: any) => {
+    e.stopPropagation();
+    if (currentLesson?.id === lesson.id) {
+      togglePlayPause();
+    } else {
+      playLesson(lesson);
+    }
+  };
+
+  const handleBookmarkToggle = async (e: any) => {
+    e.stopPropagation();
+    await toggleBookmark(lesson.id);
+  };
 
   return (
     <TouchableOpacity
@@ -34,18 +60,22 @@ export const LessonCard: React.FC<LessonCardProps> = ({ lesson, onPress }) => {
       onPress={onPress}
       style={styles.card}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${teacher}`}
+      accessibilityLabel={`${title}, by ${teacher}`}
     >
       <View style={styles.contentRow}>
         {/* Thumbnail / Decorative Icon container */}
         <View style={styles.thumbnailContainer}>
-          <Ionicons name="book" size={28} color={Palette.gold} />
+          <Ionicons
+            name={isCurrentPlaying ? 'volume-high' : 'book'}
+            size={28}
+            color={Palette.gold}
+          />
           <View style={styles.sampleBadge}>
             <Text style={styles.sampleBadgeText}>{t('sampleBadge')}</Text>
           </View>
         </View>
 
-        {/* Info */}
+        {/* Info Column */}
         <View style={styles.infoContainer}>
           <Text style={styles.title} numberOfLines={2}>
             {title}
@@ -54,26 +84,57 @@ export const LessonCard: React.FC<LessonCardProps> = ({ lesson, onPress }) => {
             {teacher}
           </Text>
 
-          {/* Tags */}
+          {/* Tags & Metadata */}
           <View style={styles.tagsRow}>
             <View style={styles.tagItem}>
-              <Ionicons name="headset-outline" size={13} color={Palette.forestGreen} />
+              <Ionicons name="time-outline" size={13} color={Palette.forestGreen} />
               <Text style={styles.tagText}>{lesson.duration}</Text>
             </View>
-            <View style={styles.tagItem}>
-              <Ionicons name="document-text-outline" size={13} color={Palette.forestGreen} />
-              <Text style={styles.tagText}>{t('pdfTag')}</Text>
-            </View>
-            <View style={styles.tagItem}>
-              <Ionicons name="link-outline" size={13} color={Palette.forestGreen} />
-              <Text style={styles.tagText}>{t('linkTag')}</Text>
+            {lesson.media.hasPdf && (
+              <View style={styles.tagItem}>
+                <Ionicons name="document-text-outline" size={13} color={Palette.forestGreen} />
+                <Text style={styles.tagText}>{t('pdfTag')}</Text>
+              </View>
+            )}
+            <View style={styles.categoryBadge}>
+              <Text style={styles.categoryBadgeText}>
+                {lesson.categoryKey.toUpperCase()}
+              </Text>
             </View>
           </View>
         </View>
 
-        {/* Play Action Icon */}
-        <View style={styles.playButton}>
-          <Ionicons name="play" size={18} color={Palette.white} />
+        {/* Action Buttons Column */}
+        <View style={styles.actionsColumn}>
+          {showBookmarkButton && (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={handleBookmarkToggle}
+              style={styles.bookmarkBtn}
+              accessibilityRole="button"
+              accessibilityLabel={bookmarked ? 'Remove bookmark' : 'Add bookmark'}
+            >
+              <Ionicons
+                name={bookmarked ? 'bookmark' : 'bookmark-outline'}
+                size={20}
+                color={bookmarked ? Palette.gold : Palette.mutedText}
+              />
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={handlePlayToggle}
+            style={[styles.playButton, isCurrentPlaying && styles.playButtonActive]}
+            accessibilityRole="button"
+            accessibilityLabel={isCurrentPlaying ? 'Pause lesson' : 'Play lesson'}
+          >
+            <Ionicons
+              name={isCurrentPlaying ? 'pause' : 'play'}
+              size={18}
+              color={Palette.white}
+            />
+          </TouchableOpacity>
         </View>
       </View>
     </TouchableOpacity>
@@ -125,7 +186,7 @@ const styles = StyleSheet.create({
   infoContainer: {
     flex: 1,
     marginLeft: Spacing.md,
-    marginRight: Spacing.sm,
+    marginRight: Spacing.xs,
   },
   title: {
     fontSize: Typography.fontSizes.base,
@@ -141,7 +202,8 @@ const styles = StyleSheet.create({
   tagsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
     marginTop: 6,
   },
   tagItem: {
@@ -154,12 +216,35 @@ const styles = StyleSheet.create({
     color: Palette.forestGreen,
     fontWeight: Typography.fontWeights.medium,
   },
+  categoryBadge: {
+    backgroundColor: Palette.goldMuted,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  categoryBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: Palette.forestGreen,
+  },
+  actionsColumn: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 68,
+    paddingLeft: Spacing.xs,
+  },
+  bookmarkBtn: {
+    padding: 4,
+  },
   playButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: Palette.forestGreen,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  playButtonActive: {
+    backgroundColor: Palette.gold,
   },
 });

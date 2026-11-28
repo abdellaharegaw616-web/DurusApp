@@ -1,0 +1,373 @@
+import React, { useState, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  SafeAreaView,
+  ScrollView,
+  TouchableOpacity,
+} from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { Ionicons } from '@expo/vector-icons';
+
+import { SearchInput } from '@/components/SearchInput';
+import { LessonCard } from '@/components/LessonCard';
+import { EmptyView } from '@/components/StateViews';
+
+import { Palette } from '@/constants/Colors';
+import { Typography, Spacing } from '@/constants/Theme';
+import { SAMPLE_CATEGORIES } from '@/constants/sampleData';
+import { lessonService } from '@/services/lessonService';
+import { useLanguage } from '@/i18n/LanguageContext';
+import { SortOption } from '@/types';
+
+export default function SearchScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ q?: string; category?: string }>();
+  const { t, language } = useLanguage();
+
+  const [query, setQuery] = useState(params.q || '');
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    params.category || 'all'
+  );
+  const [sortOption, setSortOption] = useState<SortOption>('newest');
+  const [showSortMenu, setShowSortMenu] = useState(false);
+
+  const results = useMemo(() => {
+    return lessonService.searchLessons(query, selectedCategory, sortOption);
+  }, [query, selectedCategory, sortOption]);
+
+  const popularKeywords = ['Tawheed', 'Wudu', 'Salah', 'Hadith', 'Tafsir', 'Abu Juweyriyaa'];
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <StatusBar style="dark" />
+      {/* Top Header */}
+      <View style={styles.navBar}>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <Ionicons name="arrow-back" size={24} color={Palette.darkText} />
+        </TouchableOpacity>
+        <Text style={styles.navTitle}>{t('searchResults')}</Text>
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={() => setShowSortMenu((prev) => !prev)}
+          style={[styles.sortBtn, showSortMenu && styles.sortBtnActive]}
+          accessibilityRole="button"
+          accessibilityLabel="Sort results"
+        >
+          <Ionicons
+            name="funnel-outline"
+            size={18}
+            color={showSortMenu ? Palette.white : Palette.forestGreen}
+          />
+        </TouchableOpacity>
+      </View>
+
+      {/* Search Input */}
+      <View style={styles.searchBarWrap}>
+        <SearchInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t('searchPlaceholder')}
+          onClear={() => setQuery('')}
+        />
+      </View>
+
+      {/* Sort Menu Options (collapsible) */}
+      {showSortMenu && (
+        <View style={styles.sortMenu}>
+          <Text style={styles.sortMenuLabel}>{t('sortBy')}:</Text>
+          <View style={styles.sortOptionsRow}>
+            {[
+              { key: 'newest' as SortOption, label: t('sortNewest') },
+              { key: 'duration' as SortOption, label: t('sortDuration') },
+              { key: 'title_asc' as SortOption, label: t('sortTitleAsc') },
+            ].map((opt) => (
+              <TouchableOpacity
+                key={opt.key}
+                onPress={() => {
+                  setSortOption(opt.key);
+                  setShowSortMenu(false);
+                }}
+                style={[
+                  styles.sortOptionBadge,
+                  sortOption === opt.key && styles.sortOptionBadgeActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sortOptionText,
+                    sortOption === opt.key && styles.sortOptionTextActive,
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
+
+      {/* Category Filter Chips */}
+      <View style={styles.chipsRow}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
+          <TouchableOpacity
+            style={[styles.filterChip, selectedCategory === 'all' && styles.filterChipActive]}
+            onPress={() => setSelectedCategory('all')}
+          >
+            <Text
+              style={[styles.filterChipText, selectedCategory === 'all' && styles.filterChipTextActive]}
+            >
+              {t('allCategories')}
+            </Text>
+          </TouchableOpacity>
+          {SAMPLE_CATEGORIES.map((cat) => {
+            const isSelected = selectedCategory === cat.key;
+            const title =
+              language === 'ar'
+                ? cat.titleAr
+                : language === 'am'
+                ? cat.titleAm
+                : cat.titleEn;
+
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                style={[styles.filterChip, isSelected && styles.filterChipActive]}
+                onPress={() => setSelectedCategory(cat.key)}
+              >
+                <Text
+                  style={[styles.filterChipText, isSelected && styles.filterChipTextActive]}
+                >
+                  {title}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Main Results or Popular suggestions */}
+      <ScrollView contentContainerStyle={styles.resultsScroll} showsVerticalScrollIndicator={false}>
+        {query.trim().length === 0 && (
+          <View style={styles.popularWrap}>
+            <Text style={styles.popularTitle}>{t('popularTopics')}</Text>
+            <View style={styles.popularTagsContainer}>
+              {popularKeywords.map((kw) => (
+                <TouchableOpacity
+                  key={kw}
+                  onPress={() => setQuery(kw)}
+                  style={styles.popularTag}
+                >
+                  <Ionicons name="search-outline" size={12} color={Palette.forestGreen} />
+                  <Text style={styles.popularTagText}>{kw}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* Results summary */}
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryText}>
+            {results.length} {t('categoryLessons')}
+            {query.trim().length > 0 ? ` for "${query}"` : ''}
+          </Text>
+        </View>
+
+        {results.length === 0 ? (
+          <EmptyView
+            icon="search"
+            title={t('noLessonsFound')}
+            subtitle="Try checking for typos or searching by teacher name (e.g. Abu Juweyriyaa)."
+            actionTitle="Clear Search"
+            onAction={() => {
+              setQuery('');
+              setSelectedCategory('all');
+            }}
+          />
+        ) : (
+          results.map((lesson) => (
+            <LessonCard
+              key={lesson.id}
+              lesson={lesson}
+              onPress={() =>
+                router.push({
+                  pathname: '/lesson/[id]',
+                  params: { id: lesson.id },
+                })
+              }
+            />
+          ))
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: Palette.warmCream,
+  },
+  navBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  backBtn: {
+    padding: 4,
+  },
+  navTitle: {
+    fontSize: Typography.fontSizes.lg,
+    fontWeight: Typography.fontWeights.bold,
+    color: Palette.darkText,
+  },
+  sortBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E8F5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Palette.forestGreen,
+  },
+  sortBtnActive: {
+    backgroundColor: Palette.forestGreen,
+  },
+  searchBarWrap: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.xs,
+  },
+  sortMenu: {
+    backgroundColor: Palette.white,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    marginHorizontal: Spacing.lg,
+    borderRadius: Spacing.buttonRadius,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    marginBottom: Spacing.xs,
+  },
+  sortMenuLabel: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.mutedText,
+    marginBottom: 4,
+    fontWeight: '600',
+  },
+  sortOptionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  sortOptionBadge: {
+    backgroundColor: Palette.warmCream,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  sortOptionBadgeActive: {
+    backgroundColor: Palette.forestGreen,
+    borderColor: Palette.forestGreen,
+  },
+  sortOptionText: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.darkText,
+  },
+  sortOptionTextActive: {
+    color: Palette.white,
+    fontWeight: 'bold',
+  },
+  chipsRow: {
+    marginBottom: Spacing.xs,
+  },
+  chipsScroll: {
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.xs,
+    gap: Spacing.xs,
+  },
+  filterChip: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Spacing.chipRadius,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  filterChipActive: {
+    backgroundColor: Palette.forestGreen,
+    borderColor: Palette.forestGreen,
+  },
+  filterChipText: {
+    fontSize: Typography.fontSizes.xs + 1,
+    color: Palette.darkText,
+    fontWeight: '500',
+  },
+  filterChipTextActive: {
+    color: Palette.white,
+    fontWeight: '700',
+  },
+  resultsScroll: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.xxxl + 40,
+  },
+  popularWrap: {
+    backgroundColor: Palette.white,
+    borderRadius: Spacing.cardRadius,
+    padding: Spacing.md,
+    marginTop: Spacing.sm,
+    marginBottom: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  popularTitle: {
+    fontSize: Typography.fontSizes.xs + 1,
+    fontWeight: '700',
+    color: Palette.mutedText,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: Spacing.sm,
+  },
+  popularTagsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs + 2,
+  },
+  popularTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#E8F5E9',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Spacing.chipRadius,
+  },
+  popularTagText: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.forestGreen,
+    fontWeight: '600',
+  },
+  summaryRow: {
+    marginVertical: Spacing.xs + 2,
+  },
+  summaryText: {
+    fontSize: Typography.fontSizes.xs + 1,
+    color: Palette.mutedText,
+    fontWeight: '600',
+  },
+});

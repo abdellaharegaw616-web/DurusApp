@@ -5,59 +5,54 @@ import {
   StyleSheet,
   SafeAreaView,
   ScrollView,
+  TouchableOpacity,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { SearchInput } from '@/components/SearchInput';
 import { CategoryChip } from '@/components/CategoryChip';
-import { LessonCard } from '@/components/LessonCard';
 import { TelegramBanner } from '@/components/TelegramBanner';
+import { EmptyView } from '@/components/StateViews';
 
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
-import { SAMPLE_CATEGORIES, SAMPLE_LESSONS } from '@/constants/sampleData';
+import { categoryService } from '@/services/categoryService';
 import { useLanguage } from '@/i18n/LanguageContext';
 
 export default function BrowseScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ category?: string; q?: string }>();
   const { t, language } = useLanguage();
+  const [filterQuery, setFilterQuery] = useState('');
 
-  const [selectedCategory, setSelectedCategory] = useState<string>(
-    params.category || 'all'
-  );
-  const [searchQuery, setSearchQuery] = useState<string>(params.q || '');
+  const allCategories = categoryService.getAllCategories();
 
-  const filteredLessons = useMemo(() => {
-    return SAMPLE_LESSONS.filter((lesson) => {
-      const matchesCategory =
-        selectedCategory === 'all' || lesson.category === selectedCategory;
+  const filteredCategories = useMemo(() => {
+    const q = filterQuery.toLowerCase().trim();
+    if (!q) return allCategories;
 
+    return allCategories.filter((cat) => {
       const title =
         language === 'ar'
-          ? lesson.titleAr
+          ? cat.titleAr
           : language === 'am'
-          ? lesson.titleAm
-          : lesson.titleEn;
-      const teacher =
+          ? cat.titleAm
+          : cat.titleEn;
+      const desc =
         language === 'ar'
-          ? lesson.teacherAr
+          ? cat.descriptionAr
           : language === 'am'
-          ? lesson.teacherAm
-          : lesson.teacherEn;
+          ? cat.descriptionAm
+          : cat.descriptionEn;
 
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        q.length === 0 ||
+      return (
         title.toLowerCase().includes(q) ||
-        teacher.toLowerCase().includes(q) ||
-        lesson.titleEn.toLowerCase().includes(q);
-
-      return matchesCategory && matchesSearch;
+        desc.toLowerCase().includes(q) ||
+        cat.titleEn.toLowerCase().includes(q)
+      );
     });
-  }, [selectedCategory, searchQuery, language]);
+  }, [allCategories, filterQuery, language]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -65,84 +60,60 @@ export default function BrowseScreen() {
       <View style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>{t('browseHeader')}</Text>
-          <Text style={styles.headerSub}>{t('filterByTopic')}</Text>
+          <View>
+            <Text style={styles.headerTitle}>{t('browseHeader')}</Text>
+            <Text style={styles.headerSub}>{t('filterByTopic')}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.searchIconBtn}
+            onPress={() => router.push('/search')}
+            accessibilityRole="button"
+            accessibilityLabel="Open deep search"
+          >
+            <Ionicons name="search" size={20} color={Palette.forestGreen} />
+          </TouchableOpacity>
         </View>
 
-        {/* Search Input */}
+        {/* Search / Filter Input */}
         <View style={styles.searchWrap}>
           <SearchInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
+            value={filterQuery}
+            onChangeText={setFilterQuery}
             placeholder={t('searchPlaceholder')}
-            onClear={() => setSearchQuery('')}
+            onClear={() => setFilterQuery('')}
           />
         </View>
 
-        {/* Horizontal Category Chips */}
-        <View style={styles.chipsContainer}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}
-          >
-            {/* 'All' Chip */}
-            <CategoryChip
-              category={{
-                id: 'all',
-                key: 'all',
-                icon: 'apps-outline',
-                titleEn: t('allCategories'),
-                titleAr: t('allCategories'),
-                titleAm: t('allCategories'),
-              }}
-              selected={selectedCategory === 'all'}
-              onPress={() => setSelectedCategory('all')}
-              layout="chip"
-            />
-            {SAMPLE_CATEGORIES.map((cat) => (
-              <CategoryChip
-                key={cat.id}
-                category={cat}
-                selected={selectedCategory === cat.key}
-                onPress={() => setSelectedCategory(cat.key)}
-                layout="chip"
-              />
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* Lesson List */}
+        {/* Categories List */}
         <ScrollView
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.countRow}>
             <Text style={styles.countText}>
-              {filteredLessons.length} {t('sampleBadge')} lessons
+              {filteredCategories.length} {t('categoriesTitle')}
             </Text>
           </View>
 
-          {filteredLessons.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Ionicons
-                name="search-outline"
-                size={48}
-                color={Palette.mutedText}
-              />
-              <Text style={styles.emptyText}>{t('noLessonsFound')}</Text>
-            </View>
+          {filteredCategories.length === 0 ? (
+            <EmptyView
+              title={t('noLessonsFound')}
+              subtitle="Try searching with another keyword or explore the default categories."
+              actionTitle="Clear Filter"
+              onAction={() => setFilterQuery('')}
+            />
           ) : (
-            filteredLessons.map((lesson) => (
-              <LessonCard
-                key={lesson.id}
-                lesson={lesson}
+            filteredCategories.map((cat) => (
+              <CategoryChip
+                key={cat.id}
+                category={cat}
                 onPress={() =>
                   router.push({
-                    pathname: '/lesson/[id]',
-                    params: { id: lesson.id },
+                    pathname: '/category/[id]',
+                    params: { id: cat.key },
                   })
                 }
+                layout="card"
               />
             ))
           )}
@@ -163,6 +134,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
     marginBottom: Spacing.sm,
@@ -176,21 +150,25 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSizes.sm,
     color: Palette.mutedText,
     marginTop: 2,
+    maxWidth: 270,
+  },
+  searchIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#E8F5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Palette.forestGreen,
   },
   searchWrap: {
     paddingHorizontal: Spacing.lg,
     marginBottom: Spacing.sm,
   },
-  chipsContainer: {
-    marginBottom: Spacing.sm,
-  },
-  chipsScroll: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.xs,
-  },
   listContent: {
     paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.xxxl,
+    paddingBottom: Spacing.xxxl + 30,
   },
   countRow: {
     marginBottom: Spacing.sm,
@@ -198,17 +176,6 @@ const styles = StyleSheet.create({
   countText: {
     fontSize: Typography.fontSizes.xs + 1,
     color: Palette.mutedText,
-    fontWeight: Typography.fontWeights.medium,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: Spacing.xxxl,
-  },
-  emptyText: {
-    marginTop: Spacing.md,
-    fontSize: Typography.fontSizes.base,
-    color: Palette.mutedText,
-    textAlign: 'center',
+    fontWeight: Typography.fontWeights.semibold,
   },
 });

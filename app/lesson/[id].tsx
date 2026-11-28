@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -8,24 +8,53 @@ import {
   TouchableOpacity,
   Share,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Button } from '@/components/Button';
+import { LessonCard } from '@/components/LessonCard';
+import { ErrorView } from '@/components/StateViews';
+
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
-import { SAMPLE_LESSONS } from '@/constants/sampleData';
+import { lessonService } from '@/services/lessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
+import { useBookmarks } from '@/context/BookmarkContext';
+import { usePlayer } from '@/context/PlayerContext';
 import { openOfficialTelegram, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
 
 export default function LessonDetailsScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, language } = useLanguage();
+  const { isBookmarked, toggleBookmark } = useBookmarks();
+  const { playLesson, currentLesson, isPlaying, togglePlayPause } = usePlayer();
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
-  const lesson =
-    SAMPLE_LESSONS.find((l) => l.id === id) || SAMPLE_LESSONS[0];
+  const lesson = lessonService.getLessonById(id || '');
+
+  if (!lesson) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={styles.navBar}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <Ionicons name="arrow-back" size={24} color={Palette.darkText} />
+          </TouchableOpacity>
+        </View>
+        <ErrorView
+          title="Lesson Not Found"
+          message="The requested lesson does not exist or may have been moved."
+          onRetry={() => router.push('/(tabs)/browse')}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  const bookmarked = isBookmarked(lesson.id);
+  const isCurrentlyPlaying = currentLesson?.id === lesson.id && isPlaying;
+  const relatedLessons = lessonService.getRelatedLessons(lesson.id, 2);
 
   const title =
     language === 'ar'
@@ -36,10 +65,17 @@ export default function LessonDetailsScreen() {
 
   const teacher =
     language === 'ar'
-      ? lesson.teacherAr
+      ? lesson.teacher.nameAr
       : language === 'am'
-      ? lesson.teacherAm
-      : lesson.teacherEn;
+      ? lesson.teacher.nameAm
+      : lesson.teacher.nameEn;
+
+  const teacherRole =
+    language === 'ar'
+      ? lesson.teacher.roleAr
+      : language === 'am'
+      ? lesson.teacher.roleAm
+      : lesson.teacher.roleEn;
 
   const description =
     language === 'ar'
@@ -51,12 +87,28 @@ export default function LessonDetailsScreen() {
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `${title} - ${teacher}\n${OFFICIAL_TELEGRAM_URL}`,
+        message: `${title}\nTeacher: ${teacher}\nListen & Read on Durus — Noor Al-Huda: ${OFFICIAL_TELEGRAM_URL}`,
         title: title,
       });
     } catch {
-      // Ignore cancel
+      // Ignored
     }
+  };
+
+  const handleBookmark = async () => {
+    const isNowBookmarked = await toggleBookmark(lesson.id);
+    setFeedbackMsg(
+      isNowBookmarked ? t('bookmarkedNotice') : t('unbookmarkedNotice')
+    );
+    setTimeout(() => setFeedbackMsg(null), 2500);
+  };
+
+  const handleStartAudio = () => {
+    playLesson(lesson);
+    router.push({
+      pathname: '/player/[id]',
+      params: { id: lesson.id },
+    });
   };
 
   return (
@@ -69,26 +121,48 @@ export default function LessonDetailsScreen() {
           onPress={() => router.back()}
           style={styles.backButton}
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel="Back"
         >
           <Ionicons name="arrow-back" size={24} color={Palette.darkText} />
         </TouchableOpacity>
-        <Text style={styles.navTitle}>{t('lessonDetails')}</Text>
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={handleShare}
-          style={styles.shareButton}
-          accessibilityRole="button"
-          accessibilityLabel="Share lesson"
-        >
-          <Ionicons name="share-social-outline" size={22} color={Palette.darkText} />
-        </TouchableOpacity>
+        <Text style={styles.navTitle} numberOfLines={1}>
+          {t('lessonDetails')}
+        </Text>
+        <View style={styles.navActions}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={handleBookmark}
+            style={styles.actionIconBtn}
+            accessibilityRole="button"
+            accessibilityLabel={bookmarked ? 'Remove bookmark' : 'Bookmark lesson'}
+          >
+            <Ionicons
+              name={bookmarked ? 'bookmark' : 'bookmark-outline'}
+              size={22}
+              color={bookmarked ? Palette.gold : Palette.darkText}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={handleShare}
+            style={styles.actionIconBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('shareLesson')}
+          >
+            <Ionicons name="share-social-outline" size={22} color={Palette.darkText} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+      {/* Temporary Toast feedback banner */}
+      {feedbackMsg && (
+        <View style={styles.toastWrap}>
+          <Ionicons name="checkmark-circle" size={16} color={Palette.white} />
+          <Text style={styles.toastText}>{feedbackMsg}</Text>
+        </View>
+      )}
+
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Hero Card / Book Illustration */}
         <View style={styles.heroCard}>
           <View style={styles.heroCircle}>
@@ -97,85 +171,129 @@ export default function LessonDetailsScreen() {
           <View style={styles.sampleBadge}>
             <Text style={styles.sampleBadgeText}>{t('sampleBadge')}</Text>
           </View>
+          <View style={styles.durationBadge}>
+            <Ionicons name="time-outline" size={12} color={Palette.white} />
+            <Text style={styles.durationBadgeText}>{lesson.duration}</Text>
+          </View>
         </View>
 
         {/* Title & Metadata */}
         <View style={styles.headerSection}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.teacher}>
+          <Text style={styles.teacherSub}>
             {t('teacherLabel')}: <Text style={styles.teacherName}>{teacher}</Text>
           </Text>
 
-          {/* Chips */}
+          {/* Badges */}
           <View style={styles.chipsRow}>
-            <View style={styles.chipGold}>
-              <Text style={styles.chipGoldText}>{lesson.category.toUpperCase()}</Text>
-            </View>
+            <TouchableOpacity
+              onPress={() =>
+                router.push({
+                  pathname: '/category/[id]',
+                  params: { id: lesson.categoryKey },
+                })
+              }
+              style={styles.chipGold}
+            >
+              <Text style={styles.chipGoldText}>{lesson.categoryKey.toUpperCase()}</Text>
+            </TouchableOpacity>
             <View style={styles.chipCream}>
-              <Text style={styles.chipCreamText}>{lesson.languageEn}</Text>
+              <Text style={styles.chipCreamText}>{lesson.media.audioFileSize}</Text>
             </View>
+            {lesson.media.hasPdf && (
+              <View style={styles.chipCream}>
+                <Text style={styles.chipCreamText}>{lesson.media.pdfPageCount} {t('pageOf')}s</Text>
+              </View>
+            )}
           </View>
         </View>
 
-        {/* Audio Player Card (Phase 1 Honest State) */}
-        <View style={styles.playerCard}>
-          <View style={styles.playerControlsRow}>
-            <View style={styles.playIconCircle}>
-              <Ionicons name="play" size={22} color={Palette.white} />
-            </View>
-            <View style={styles.playerTimeline}>
-              <View style={styles.timeRow}>
-                <Text style={styles.timeText}>0:00 / {lesson.duration}</Text>
-                <Ionicons name="volume-medium-outline" size={18} color={Palette.white} />
-              </View>
-              <View style={styles.progressBarBg}>
-                <View style={styles.progressBarFill} />
-              </View>
-            </View>
-          </View>
-          <View style={styles.audioNoticeWrap}>
-            <Ionicons name="information-circle-outline" size={14} color={Palette.goldLight} />
-            <Text style={styles.audioNoticeText}>{t('audioNotice')}</Text>
-          </View>
-        </View>
-
-        {/* Action Buttons */}
+        {/* Media Interaction Buttons */}
         <View style={styles.actionsWrap}>
-          <Button
-            title={t('openPdf')}
-            variant="secondary"
-            icon="document-text-outline"
-            onPress={() => {}}
-            style={styles.actionBtn}
-          />
+          {lesson.media.hasAudio && (
+            <Button
+              title={isCurrentlyPlaying ? t('nowPlaying') : t('openAudioPlayer')}
+              variant="primary"
+              icon={isCurrentlyPlaying ? 'volume-high' : 'headset'}
+              onPress={handleStartAudio}
+              style={styles.primaryMediaBtn}
+            />
+          )}
+
+          {lesson.media.hasPdf && (
+            <Button
+              title={t('openPdfViewer')}
+              variant="secondary"
+              icon="document-text-outline"
+              onPress={() =>
+                router.push({
+                  pathname: '/pdf/[id]',
+                  params: { id: lesson.id },
+                })
+              }
+              style={styles.secondaryMediaBtn}
+            />
+          )}
+
           <Button
             title={t('openTelegram')}
             variant="telegram"
             icon="paper-plane"
             onPress={openOfficialTelegram}
-            style={styles.actionBtn}
+            style={styles.secondaryMediaBtn}
           />
-          <Button
-            title={t('bookmarkBtn')}
-            variant="secondary"
-            icon="bookmark-outline"
-            onPress={() => {}}
-            style={styles.actionBtn}
-          />
+        </View>
+
+        {/* Teacher Card */}
+        <View style={styles.teacherCard}>
+          <View style={styles.teacherAvatar}>
+            <Ionicons name="person" size={24} color={Palette.forestGreen} />
+          </View>
+          <View style={styles.teacherInfo}>
+            <Text style={styles.teacherCardName}>{teacher}</Text>
+            <Text style={styles.teacherCardRole}>{teacherRole}</Text>
+          </View>
         </View>
 
         {/* About This Lesson Section */}
         <View style={styles.aboutCard}>
           <Text style={styles.aboutTitle}>{t('aboutLesson')}</Text>
           <Text style={styles.aboutDescription}>{description}</Text>
+
+          {/* Scriptural Excerpt Quote Box */}
+          <View style={styles.scriptureBox}>
+            <Text style={styles.scriptureTitle}>{t('originalArabicText')}</Text>
+            <Text style={styles.scriptureText}>{lesson.transcriptAr.slice(0, 180)}...</Text>
+          </View>
+
           <View style={styles.aboutDivider} />
           <Text style={styles.telegramHint}>
-            To access verified audio tracks, PDFs, and scholarly Q&A, join the official Telegram channel:
+            To access verified audio files, study materials, and submit questions, visit the official channel:
           </Text>
-          <Text style={styles.telegramLink} onPress={openOfficialTelegram}>
-            {OFFICIAL_TELEGRAM_URL}
-          </Text>
+          <TouchableOpacity onPress={openOfficialTelegram} style={styles.telegramLinkWrap}>
+            <Ionicons name="paper-plane" size={16} color="#229ED9" />
+            <Text style={styles.telegramLink}>{OFFICIAL_TELEGRAM_URL}</Text>
+          </TouchableOpacity>
         </View>
+
+        {/* Related Lessons */}
+        {relatedLessons.length > 0 && (
+          <View style={styles.relatedSection}>
+            <Text style={styles.relatedTitle}>{t('relatedLessons')}</Text>
+            {relatedLessons.map((rel) => (
+              <LessonCard
+                key={rel.id}
+                lesson={rel}
+                onPress={() =>
+                  router.push({
+                    pathname: '/lesson/[id]',
+                    params: { id: rel.id },
+                  })
+                }
+              />
+            ))}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -203,14 +321,34 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSizes.lg,
     fontWeight: Typography.fontWeights.bold,
     color: Palette.darkText,
+    maxWidth: 220,
   },
-  shareButton: {
+  navActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  actionIconBtn: {
     padding: 4,
+  },
+  toastWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.forestGreen,
+    paddingVertical: 8,
+    paddingHorizontal: Spacing.md,
+    gap: 6,
+  },
+  toastText: {
+    color: Palette.white,
+    fontSize: Typography.fontSizes.xs + 1,
+    fontWeight: '600',
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
-    paddingBottom: Spacing.xxxl,
+    paddingBottom: Spacing.xxxl + 40,
   },
   heroCard: {
     backgroundColor: Palette.forestGreen,
@@ -247,6 +385,23 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSizes.xs,
     fontWeight: '700',
   },
+  durationBadge: {
+    position: 'absolute',
+    bottom: Spacing.md,
+    left: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  durationBadgeText: {
+    color: Palette.white,
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: '600',
+  },
   headerSection: {
     marginBottom: Spacing.lg,
   },
@@ -256,7 +411,7 @@ const styles = StyleSheet.create({
     color: Palette.darkText,
     lineHeight: 28,
   },
-  teacher: {
+  teacherSub: {
     fontSize: Typography.fontSizes.sm,
     color: Palette.mutedText,
     marginTop: 4,
@@ -296,73 +451,49 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.medium,
     color: Palette.darkText,
   },
-  playerCard: {
-    backgroundColor: Palette.forestGreen,
-    borderRadius: Spacing.cardRadius,
-    padding: Spacing.md,
-    marginBottom: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Palette.gold,
-  },
-  playerControlsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  playIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playerTimeline: {
-    flex: 1,
-    marginLeft: Spacing.md,
-  },
-  timeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  timeText: {
-    color: Palette.white,
-    fontSize: Typography.fontSizes.xs + 1,
-    fontWeight: Typography.fontWeights.medium,
-  },
-  progressBarBg: {
-    height: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-    borderRadius: 2,
-  },
-  progressBarFill: {
-    width: '0%',
-    height: 4,
-    backgroundColor: Palette.gold,
-    borderRadius: 2,
-  },
-  audioNoticeWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-    gap: 6,
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.15)',
-  },
-  audioNoticeText: {
-    fontSize: Typography.fontSizes.xs - 1,
-    color: Palette.goldLight,
-    flex: 1,
-    fontStyle: 'italic',
-  },
   actionsWrap: {
     gap: Spacing.sm,
     marginBottom: Spacing.lg,
   },
-  actionBtn: {
+  primaryMediaBtn: {
     width: '100%',
+  },
+  secondaryMediaBtn: {
+    width: '100%',
+  },
+  teacherCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Palette.white,
+    borderRadius: Spacing.cardRadius,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    marginBottom: Spacing.lg,
+  },
+  teacherAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#E8F5E9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Palette.forestGreen,
+  },
+  teacherInfo: {
+    marginLeft: Spacing.md,
+    flex: 1,
+  },
+  teacherCardName: {
+    fontSize: Typography.fontSizes.base,
+    fontWeight: Typography.fontWeights.bold,
+    color: Palette.darkText,
+  },
+  teacherCardRole: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.mutedText,
+    marginTop: 2,
   },
   aboutCard: {
     backgroundColor: Palette.white,
@@ -370,6 +501,7 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     borderWidth: 1,
     borderColor: '#E5E7EB',
+    marginBottom: Spacing.xl,
   },
   aboutTitle: {
     fontSize: Typography.fontSizes.base,
@@ -382,6 +514,26 @@ const styles = StyleSheet.create({
     color: Palette.darkText,
     lineHeight: 22,
   },
+  scriptureBox: {
+    backgroundColor: '#F8F5EC',
+    borderRadius: Spacing.buttonRadius,
+    padding: Spacing.md,
+    marginVertical: Spacing.md,
+    borderLeftWidth: 3,
+    borderLeftColor: Palette.gold,
+  },
+  scriptureTitle: {
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: '700',
+    color: Palette.forestGreen,
+    marginBottom: 4,
+  },
+  scriptureText: {
+    fontSize: Typography.fontSizes.sm,
+    color: Palette.darkText,
+    lineHeight: 22,
+    fontFamily: 'serif',
+  },
   aboutDivider: {
     height: 1,
     backgroundColor: '#F3F4F6',
@@ -392,10 +544,24 @@ const styles = StyleSheet.create({
     color: Palette.mutedText,
     lineHeight: 18,
   },
+  telegramLinkWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
   telegramLink: {
     fontSize: Typography.fontSizes.xs + 1,
     color: '#229ED9',
     fontWeight: Typography.fontWeights.bold,
-    marginTop: 4,
+  },
+  relatedSection: {
+    marginBottom: Spacing.xl,
+  },
+  relatedTitle: {
+    fontSize: Typography.fontSizes.lg,
+    fontWeight: Typography.fontWeights.bold,
+    color: Palette.darkText,
+    marginBottom: Spacing.sm,
   },
 });

@@ -8,6 +8,8 @@ import 'react-native-reanimated';
 
 import { useColorScheme } from '@/components/useColorScheme';
 import { LanguageProvider } from '@/i18n/LanguageContext';
+import { BookmarkProvider } from '@/context/BookmarkContext';
+import { PlayerProvider } from '@/context/PlayerContext';
 import { Palette } from '@/constants/Colors';
 
 export {
@@ -28,7 +30,6 @@ export default function RootLayout() {
     ...FontAwesome.font,
   });
 
-  // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
     if (error) throw error;
   }, [error]);
@@ -45,7 +46,11 @@ export default function RootLayout() {
 
   return (
     <LanguageProvider>
-      <RootLayoutNav />
+      <BookmarkProvider>
+        <PlayerProvider>
+          <RootLayoutNav />
+        </PlayerProvider>
+      </BookmarkProvider>
     </LanguageProvider>
   );
 }
@@ -82,7 +87,42 @@ function RootLayoutNav() {
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
+          name="category/[id]"
+          options={{
+            headerShown: false,
+            presentation: 'card',
+          }}
+        />
+        <Stack.Screen
           name="lesson/[id]"
+          options={{
+            headerShown: false,
+            presentation: 'card',
+          }}
+        />
+        <Stack.Screen
+          name="player/[id]"
+          options={{
+            headerShown: false,
+            presentation: 'modal',
+          }}
+        />
+        <Stack.Screen
+          name="pdf/[id]"
+          options={{
+            headerShown: false,
+            presentation: 'card',
+          }}
+        />
+        <Stack.Screen
+          name="search"
+          options={{
+            headerShown: false,
+            presentation: 'card',
+          }}
+        />
+        <Stack.Screen
+          name="about"
           options={{
             headerShown: false,
             presentation: 'card',

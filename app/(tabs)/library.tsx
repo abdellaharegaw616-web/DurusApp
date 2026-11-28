@@ -1,74 +1,160 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   SafeAreaView,
   ScrollView,
+  TouchableOpacity,
+  Alert,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { LessonCard } from '@/components/LessonCard';
+import { EmptyView, LoadingView } from '@/components/StateViews';
 import { TelegramBanner } from '@/components/TelegramBanner';
+
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
-import { SAMPLE_LESSONS } from '@/constants/sampleData';
 import { useLanguage } from '@/i18n/LanguageContext';
+import { useBookmarks } from '@/context/BookmarkContext';
+import { SAMPLE_LESSONS } from '@/constants/sampleData';
+
+type LibraryTab = 'saved' | 'history';
 
 export default function LibraryScreen() {
   const router = useRouter();
   const { t } = useLanguage();
+  const { bookmarkedLessons, clearAllBookmarks, isLoading } = useBookmarks();
+  const [activeTab, setActiveTab] = useState<LibraryTab>('saved');
 
-  const savedLessons = SAMPLE_LESSONS.slice(0, 2);
+  // Sample recent history items
+  const recentHistory = SAMPLE_LESSONS.slice(0, 3);
+
+  const handleClearAll = () => {
+    Alert.alert(
+      t('clearAll'),
+      t('clearConfirm'),
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: t('clearAll'),
+          style: 'destructive',
+          onPress: async () => {
+            await clearAllBookmarks();
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.title}>{t('libraryHeader')}</Text>
-          <Text style={styles.subtitle}>{t('librarySub')}</Text>
-        </View>
-
-        {/* Phase 1 Scope & Architecture Notice */}
-        <View style={styles.noticeCard}>
-          <View style={styles.noticeIconWrap}>
-            <Ionicons name="bookmark" size={24} color={Palette.gold} />
+          <View>
+            <Text style={styles.title}>{t('libraryHeader')}</Text>
+            <Text style={styles.subtitle}>{t('librarySub')}</Text>
           </View>
-          <View style={styles.noticeTextWrap}>
-            <Text style={styles.noticeTitle}>Phase 1 Foundation</Text>
-            <Text style={styles.noticeBody}>{t('libraryPhaseNotice')}</Text>
-          </View>
+
+          {activeTab === 'saved' && bookmarkedLessons.length > 0 && (
+            <TouchableOpacity
+              onPress={handleClearAll}
+              style={styles.clearBtn}
+              accessibilityRole="button"
+              accessibilityLabel={t('clearAll')}
+            >
+              <Ionicons name="trash-outline" size={16} color="#DC2626" />
+              <Text style={styles.clearBtnText}>{t('clearAll')}</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
-        {/* Saved Lessons Sample Preview */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            Saved Lessons Preview ({t('sampleBadge')})
-          </Text>
+        {/* Tab Switcher: Saved Bookmarks vs Recent History */}
+        <View style={styles.tabsWrap}>
+          <TouchableOpacity
+            style={[styles.tabBtn, activeTab === 'saved' && styles.tabBtnActive]}
+            onPress={() => setActiveTab('saved')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === 'saved' }}
+          >
+            <Ionicons
+              name={activeTab === 'saved' ? 'bookmark' : 'bookmark-outline'}
+              size={16}
+              color={activeTab === 'saved' ? Palette.white : Palette.darkText}
+            />
+            <Text style={[styles.tabBtnText, activeTab === 'saved' && styles.tabBtnTextActive]}>
+              {t('tabSaved')} ({bookmarkedLessons.length})
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.tabBtn, activeTab === 'history' && styles.tabBtnActive]}
+            onPress={() => setActiveTab('history')}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === 'history' }}
+          >
+            <Ionicons
+              name={activeTab === 'history' ? 'time' : 'time-outline'}
+              size={16}
+              color={activeTab === 'history' ? Palette.white : Palette.darkText}
+            />
+            <Text style={[styles.tabBtnText, activeTab === 'history' && styles.tabBtnTextActive]}>
+              {t('tabHistory')}
+            </Text>
+          </TouchableOpacity>
         </View>
 
-        {savedLessons.map((lesson) => (
-          <LessonCard
-            key={lesson.id}
-            lesson={lesson}
-            onPress={() =>
-              router.push({
-                pathname: '/lesson/[id]',
-                params: { id: lesson.id },
-              })
-            }
-          />
-        ))}
+        {/* Content Area */}
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {isLoading ? (
+            <LoadingView />
+          ) : activeTab === 'saved' ? (
+            bookmarkedLessons.length === 0 ? (
+              <EmptyView
+                icon="bookmark-outline"
+                title={t('libraryEmptyTitle')}
+                subtitle={t('libraryEmptySub')}
+                actionTitle={t('browseLessonsBtn')}
+                onAction={() => router.push('/(tabs)/browse')}
+              />
+            ) : (
+              bookmarkedLessons.map((lesson) => (
+                <LessonCard
+                  key={lesson.id}
+                  lesson={lesson}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/lesson/[id]',
+                      params: { id: lesson.id },
+                    })
+                  }
+                />
+              ))
+            )
+          ) : (
+            // Recent History view
+            recentHistory.map((lesson) => (
+              <LessonCard
+                key={lesson.id}
+                lesson={lesson}
+                onPress={() =>
+                  router.push({
+                    pathname: '/lesson/[id]',
+                    params: { id: lesson.id },
+                  })
+                }
+              />
+            ))
+          )}
 
-        <TelegramBanner compact={false} />
-      </ScrollView>
+          <TelegramBanner compact={false} />
+        </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }
@@ -78,13 +164,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Palette.warmCream,
   },
-  scrollContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xxxl,
+  container: {
+    flex: 1,
   },
   header: {
-    marginBottom: Spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   title: {
     fontSize: Typography.fontSizes.xxl,
@@ -96,45 +185,52 @@ const styles = StyleSheet.create({
     color: Palette.mutedText,
     marginTop: 2,
   },
-  noticeCard: {
+  clearBtn: {
     flexDirection: 'row',
-    backgroundColor: Palette.white,
-    borderRadius: Spacing.cardRadius,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Palette.goldLight,
-    marginBottom: Spacing.xl,
     alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: '#FEE2E2',
   },
-  noticeIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Palette.goldMuted,
+  clearBtnText: {
+    fontSize: Typography.fontSizes.xs,
+    color: '#DC2626',
+    fontWeight: '700',
+  },
+  tabsWrap: {
+    flexDirection: 'row',
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+    gap: Spacing.sm,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: Spacing.buttonRadius,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    gap: 6,
   },
-  noticeTextWrap: {
-    flex: 1,
-    marginLeft: Spacing.md,
+  tabBtnActive: {
+    backgroundColor: Palette.forestGreen,
+    borderColor: Palette.forestGreen,
   },
-  noticeTitle: {
-    fontSize: Typography.fontSizes.base,
-    fontWeight: Typography.fontWeights.bold,
-    color: Palette.forestGreen,
-  },
-  noticeBody: {
-    fontSize: Typography.fontSizes.xs + 1,
+  tabBtnText: {
+    fontSize: Typography.fontSizes.sm,
     color: Palette.darkText,
-    marginTop: 2,
-    lineHeight: 18,
+    fontWeight: '600',
   },
-  sectionHeader: {
-    marginBottom: Spacing.md,
+  tabBtnTextActive: {
+    color: Palette.white,
   },
-  sectionTitle: {
-    fontSize: Typography.fontSizes.lg,
-    fontWeight: Typography.fontWeights.bold,
-    color: Palette.darkText,
+  scrollContent: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.xxxl + 40,
   },
 });

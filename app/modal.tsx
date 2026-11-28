@@ -1,5 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { Platform, StyleSheet, View, Text } from 'react-native';
+import { useRouter } from 'expo-router';
 
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/Button';
@@ -9,6 +10,7 @@ import { useLanguage } from '@/i18n/LanguageContext';
 import { openOfficialTelegram, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
 
 export default function ModalScreen() {
+  const router = useRouter();
   const { t } = useLanguage();
 
   return (
@@ -29,16 +31,26 @@ export default function ModalScreen() {
         <Text style={styles.infoUrl}>{OFFICIAL_TELEGRAM_URL}</Text>
       </View>
 
-      <Button
-        title={t('openTelegram')}
-        variant="telegram"
-        icon="paper-plane"
-        iconPosition="right"
-        onPress={openOfficialTelegram}
-        style={styles.telegramBtn}
-      />
+      <View style={styles.btnRow}>
+        <Button
+          title={t('openTelegram')}
+          variant="telegram"
+          icon="paper-plane"
+          onPress={openOfficialTelegram}
+          style={styles.actionBtn}
+        />
+        <Button
+          title={t('aboutDurusBtn')}
+          variant="outline"
+          icon="information-circle-outline"
+          onPress={() => {
+            router.back();
+            router.push('/about');
+          }}
+          style={styles.actionBtn}
+        />
+      </View>
 
-      {/* Use a light status bar on iOS to account for the black space above the modal */}
       <StatusBar style={Platform.OS === 'ios' ? 'light' : 'auto'} />
     </View>
   );
@@ -103,7 +115,11 @@ const styles = StyleSheet.create({
     color: '#229ED9',
     marginTop: 2,
   },
-  telegramBtn: {
+  btnRow: {
+    width: '100%',
+    gap: Spacing.sm,
+  },
+  actionBtn: {
     width: '100%',
   },
 });
