@@ -61,7 +61,13 @@ export default function PdfViewerScreen() {
     setIsDownloading(true);
     setDownloadFeedback(null);
     try {
-      const res = await storageService.downloadAndVerify(pdfStoragePath, pdfFilename, 'lesson-pdfs');
+      const res = await storageService.downloadAndVerify(
+        pdfStoragePath,
+        pdfFilename,
+        'lesson-pdfs',
+        undefined,
+        lesson?.id
+      );
       if (res.success) {
         setIsDownloaded(true);
         setDownloadFeedback('PDF downloaded and verified successfully for offline reading.');

@@ -2,6 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Lesson, SortOption, CategoryKey, MediaAvailability, Teacher } from '@/types';
 import { SAMPLE_LESSONS, SAMPLE_TEACHERS } from '@/constants/sampleData';
 import { supabase, isSupabaseConfigured } from './supabase';
+import { sqliteService } from './database/sqliteService';
+
+// Pre-seed SQLite cache so offline mode always has authentic structured lessons available
+sqliteService.cacheLessons(SAMPLE_LESSONS);
 
 const LESSONS_CACHE_KEY = '@durus_cached_lessons_v1';
 
@@ -99,7 +103,9 @@ export const lessonService = {
   },
 
   getLessonById(id: string): Lesson | undefined {
-    return SAMPLE_LESSONS.find((l) => l.id === id);
+    const memory = SAMPLE_LESSONS.find((l) => l.id === id);
+    if (memory) return memory;
+    return sqliteService.getCachedLessonById(id) || undefined;
   },
 
   getFeaturedLessons(): Lesson[] {
@@ -278,8 +284,8 @@ export const lessonService = {
           mapped = mapped.filter((l: Lesson) => l.categoryKey === options.categoryKey);
         }
 
-        // Cache the live result
-        await AsyncStorage.setItem(LESSONS_CACHE_KEY, JSON.stringify(mapped));
+        // Cache the live result to SQLite for offline resilience
+        sqliteService.cacheLessons(mapped);
 
         return {
           lessons: this.sortLessons(mapped, options?.sort || 'newest'),
@@ -294,13 +300,13 @@ export const lessonService = {
         isSample: false,
       };
     } catch (err: any) {
-      const cached = await this.getCachedLessons();
+      const cached = await this.getCachedLessons(options?.categoryKey, options?.teacherId);
       if (cached && cached.length > 0) {
         return {
           lessons: cached,
           isFromSupabase: true,
           isSample: false,
-          error: err?.message || 'Connection failed (offline cache loaded)',
+          error: err?.message || 'Connection failed (offline SQLite cache loaded)',
         };
       }
       return {
@@ -313,8 +319,10 @@ export const lessonService = {
   },
 
   async fetchLessonById(id: string): Promise<LessonDetailResult> {
+    const cachedItem = sqliteService.getCachedLessonById(id);
+
     if (!isSupabaseConfigured()) {
-      const local = SAMPLE_LESSONS.find((l) => l.id === id);
+      const local = cachedItem || SAMPLE_LESSONS.find((l) => l.id === id);
       return {
         lesson: local || null,
         isFromSupabase: false,
@@ -335,7 +343,7 @@ export const lessonService = {
         .maybeSingle();
 
       if (error) {
-        const local = SAMPLE_LESSONS.find((l) => l.id === id);
+        const local = cachedItem || SAMPLE_LESSONS.find((l) => l.id === id);
         return {
           lesson: local || null,
           isFromSupabase: true,
@@ -346,33 +354,32 @@ export const lessonService = {
 
       if (!data) {
         return {
-          lesson: null,
+          lesson: cachedItem || null,
           isFromSupabase: true,
           isSample: false,
         };
       }
 
+      const mapped = mapSupabaseToLesson(data);
+      sqliteService.cacheLessons([mapped]);
+
       return {
-        lesson: mapSupabaseToLesson(data),
+        lesson: mapped,
         isFromSupabase: true,
         isSample: false,
       };
     } catch (err: any) {
       return {
-        lesson: null,
+        lesson: cachedItem || null,
         isFromSupabase: true,
         isSample: false,
-        error: err?.message || 'Failed to load lesson',
+        error: err?.message || 'Failed to load lesson (offline cache used)',
       };
     }
   },
 
-  async getCachedLessons(): Promise<Lesson[] | null> {
-    try {
-      const json = await AsyncStorage.getItem(LESSONS_CACHE_KEY);
-      return json ? JSON.parse(json) : null;
-    } catch {
-      return null;
-    }
+  async getCachedLessons(categoryKey?: string, teacherId?: string): Promise<Lesson[] | null> {
+    const list = sqliteService.getCachedLessons(categoryKey, teacherId);
+    return list.length > 0 ? list : null;
   },
 };

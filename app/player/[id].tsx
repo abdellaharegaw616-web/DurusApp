@@ -18,6 +18,7 @@ import { useLanguage } from '@/i18n/LanguageContext';
 import { usePlayer } from '@/context/PlayerContext';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { openTelegramPost } from '@/utils/openTelegram';
+import { storageService } from '@/services/storageService';
 
 function formatSeconds(secs: number): string {
   const m = Math.floor(secs / 60);
@@ -50,6 +51,65 @@ export default function AudioPlayerScreen() {
   // If opened directly with an ID different from currentLesson, load that lesson
   const activeLesson =
     lessonService.getLessonById(id || '') || currentLesson || lessonService.getAllLessons()[0];
+
+  const audioFilename = `${activeLesson.id}.mp3`;
+  const audioStoragePath = `audio/${audioFilename}`;
+
+  const [isDownloaded, setIsDownloaded] = React.useState<boolean>(false);
+  const [isDownloading, setIsDownloading] = React.useState<boolean>(false);
+  const [downloadFeedback, setDownloadFeedback] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    storageService.isDownloaded(audioFilename).then((res) => {
+      if (isMounted) setIsDownloaded(res.isDownloaded);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [audioFilename]);
+
+  const handleDownloadAudio = async () => {
+    setIsDownloading(true);
+    setDownloadFeedback(null);
+    try {
+      const res = await storageService.downloadAndVerify(
+        audioStoragePath,
+        audioFilename,
+        'lesson-audio',
+        undefined,
+        activeLesson.id
+      );
+      if (res.success) {
+        setIsDownloaded(true);
+        setDownloadFeedback(
+          language === 'ar'
+            ? 'تم حفظ الدرس الصوتي بنجاح للاستماع دون اتصال.'
+            : language === 'am'
+            ? 'የድምጽ ትምህርቱ ከመስመር ውጭ ለማዳመጥ በሚገባ ተቀምጧል።'
+            : 'Audio saved for verified offline listening.'
+        );
+      } else {
+        setDownloadFeedback(res.error || 'Download failed');
+      }
+    } finally {
+      setIsDownloading(false);
+      setTimeout(() => setDownloadFeedback(null), 4000);
+    }
+  };
+
+  const handleDeleteAudio = async () => {
+    await storageService.removeDownloadedMedia(audioFilename);
+    setIsDownloaded(false);
+    setDownloadFeedback(
+      language === 'ar'
+        ? 'تم حذف الملف الصوتي من التخزين غير المتصل'
+        : language === 'am'
+        ? 'የወረደው ድምጽ ከመስመር ውጭ ማከማቻ ተሰርዟል'
+        : 'Audio removed from offline storage.'
+    );
+    setTimeout(() => setDownloadFeedback(null), 3500);
+  };
 
   React.useEffect(() => {
     if (activeLesson && currentLesson?.id !== activeLesson.id) {
@@ -120,10 +180,18 @@ export default function AudioPlayerScreen() {
           </View>
           <View style={styles.sampleBadge}>
             <Text style={styles.sampleBadgeText}>
-              {isLocalFile ? 'Offline Verified Audio' : t('sampleBadge')}
+              {isLocalFile || isDownloaded ? 'Offline Verified Audio' : t('sampleBadge')}
             </Text>
           </View>
         </View>
+
+        {/* Download & Offline Sync Feedback */}
+        {downloadFeedback && (
+          <View style={styles.feedbackBanner}>
+            <Ionicons name="information-circle" size={16} color={Palette.gold} />
+            <Text style={styles.feedbackText}>{downloadFeedback}</Text>
+          </View>
+        )}
 
         {/* Playback Error Alert if any */}
         {errorMessage && (
@@ -236,6 +304,56 @@ export default function AudioPlayerScreen() {
 
         {/* Companion Actions */}
         <View style={styles.companionActions}>
+          {/* Audio Offline Download / Verified Card */}
+          <View style={styles.companionCard}>
+            <Ionicons
+              name={
+                isDownloaded
+                  ? 'checkmark-circle'
+                  : isDownloading
+                  ? 'cloud-download'
+                  : 'cloud-download-outline'
+              }
+              size={22}
+              color={isDownloaded ? Palette.gold : Palette.white}
+            />
+            <View style={styles.companionTextWrap}>
+              <Text style={styles.companionTitle}>
+                {isDownloaded
+                  ? 'Verified Offline Audio'
+                  : isDownloading
+                  ? 'Downloading & Verifying...'
+                  : 'Download Audio for Offline'}
+              </Text>
+              <Text style={styles.companionSub}>
+                {isDownloaded
+                  ? 'Saved safely to local device storage'
+                  : isDownloading
+                  ? 'Verifying file integrity...'
+                  : `${activeLesson.media.audioFileSize} • Listen anywhere without data`}
+              </Text>
+            </View>
+            {isDownloaded ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={handleDeleteAudio}
+                style={styles.actionIconBtn}
+                accessibilityLabel="Remove downloaded audio"
+              >
+                <Ionicons name="trash-outline" size={18} color="#EF4444" />
+              </TouchableOpacity>
+            ) : !isDownloading ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={handleDownloadAudio}
+                style={styles.actionIconBtn}
+                accessibilityLabel="Download audio"
+              >
+                <Ionicons name="arrow-down-circle" size={22} color={Palette.gold} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
           {activeLesson.media.hasPdf && (
             <TouchableOpacity
               activeOpacity={0.8}
@@ -531,5 +649,26 @@ const styles = StyleSheet.create({
     color: Palette.white,
     fontSize: Typography.fontSizes.xs + 1,
     flex: 1,
+  },
+  feedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(200, 169, 81, 0.2)',
+    borderWidth: 1,
+    borderColor: Palette.gold,
+    borderRadius: Spacing.buttonRadius,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    marginBottom: Spacing.md,
+    width: '100%',
+  },
+  feedbackText: {
+    color: Palette.white,
+    fontSize: Typography.fontSizes.xs,
+    flex: 1,
+  },
+  actionIconBtn: {
+    padding: Spacing.xs,
   },
 });

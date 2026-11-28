@@ -1,6 +1,7 @@
 import { File, Directory, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { supabase, isSupabaseConfigured } from './supabase';
+import { sqliteService } from './database/sqliteService';
 
 // Local storage directory for authorized Durus audio and PDFs
 const MEDIA_DIR_NAME = 'durus_media';
@@ -135,7 +136,8 @@ export const storageService = {
     storagePath: string,
     filename: string,
     bucket: string,
-    _onProgress?: (progressRatio: number) => void
+    _onProgress?: (progressRatio: number) => void,
+    lessonId?: string
   ): Promise<DownloadResult> {
     try {
       // Prevent duplicate downloads
@@ -167,6 +169,19 @@ export const storageService = {
         };
       }
 
+      const mediaType: 'audio' | 'pdf' = filename.endsWith('.pdf') ? 'pdf' : 'audio';
+
+      // Record in SQLite
+      sqliteService.recordDownload({
+        id: `dl-${lessonId || filename}-${mediaType}`,
+        lessonId: lessonId || filename,
+        mediaType,
+        filename,
+        localUri: downloaded.uri,
+        sizeBytes: downloaded.size,
+        status: 'completed',
+      });
+
       return {
         success: true,
         localUri: downloaded.uri,
@@ -181,10 +196,11 @@ export const storageService = {
   },
 
   /**
-   * Removes a downloaded file safely from device storage.
+   * Removes a downloaded file safely from device storage and updates SQLite.
    */
   async removeDownloadedMedia(filename: string): Promise<boolean> {
     try {
+      sqliteService.removeDownloadRecord(filename);
       const file = this.getLocalFile(filename);
       if (file.exists) {
         file.delete();
@@ -194,6 +210,40 @@ export const storageService = {
     } catch {
       return false;
     }
+  },
+
+  /**
+   * Verifies all registered downloads against disk and returns active verified list.
+   */
+  async getVerifiedDownloads(): Promise<{
+    records: any[];
+    totalBytes: number;
+    totalMb: string;
+  }> {
+    const rawRecords = sqliteService.getDownloadRecords();
+    const verified: any[] = [];
+    let totalBytes = 0;
+
+    for (const r of rawRecords) {
+      const check = await this.isDownloaded(r.filename);
+      if (check.isDownloaded && check.sizeBytes) {
+        totalBytes += check.sizeBytes;
+        verified.push({
+          ...r,
+          sizeBytes: check.sizeBytes,
+          fileSizeMb: (check.sizeBytes / (1024 * 1024)).toFixed(1) + ' MB',
+        });
+      } else {
+        // Local file missing or deleted outside the app: remove stale SQLite record
+        sqliteService.removeDownloadRecord(r.filename);
+      }
+    }
+
+    return {
+      records: verified,
+      totalBytes,
+      totalMb: (totalBytes / (1024 * 1024)).toFixed(1) + ' MB',
+    };
   },
 
   /**

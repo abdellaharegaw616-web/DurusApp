@@ -33,8 +33,8 @@ export const BookmarkProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (isMounted) {
           // If empty initially, seed with one sample lesson so user immediately sees how it looks
           if (ids.length === 0) {
-            const seedIds = ['lesson-tawheed-intro'];
-            await bookmarkService.addBookmark('lesson-tawheed-intro');
+            const seedIds = ['lesson-tawheed-01'];
+            await bookmarkService.addBookmark('lesson-tawheed-01');
             setBookmarkedIds(seedIds);
           } else {
             setBookmarkedIds(ids);

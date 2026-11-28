@@ -1,43 +1,40 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { sqliteService } from './database/sqliteService';
 import { supabase, isSupabaseConfigured } from './supabase';
-
-const BOOKMARKS_STORAGE_KEY = '@durus_bookmarks_v1';
 
 export const bookmarkService = {
   /**
-   * Retrieves all bookmarked lesson IDs.
-   * If logged in to Supabase, synchronizes with the cloud; otherwise uses local storage.
+   * Retrieves all bookmarked lesson IDs from local SQLite.
+   * If authenticated, synchronizes with Supabase.
    */
   async getBookmarkedIds(): Promise<string[]> {
-    // 1. Check if authenticated in Supabase
+    // 1. Read SQLite records first
+    const localRecords = sqliteService.getBookmarks();
+    let localIds = localRecords.map((b) => b.lessonId);
+
+    // 2. If authenticated and online, check Supabase
     if (isSupabaseConfigured()) {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
           const { data, error } = await supabase
             .from('bookmarks')
-            .select('lesson_id')
+            .select('lesson_id, created_at')
             .eq('user_id', user.id);
 
           if (!error && data) {
-            const cloudIds = data.map((b: any) => b.lesson_id);
-            // Also update local cache for offline availability
-            await AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(cloudIds));
-            return cloudIds;
+            for (const item of data) {
+              sqliteService.addBookmark(item.lesson_id, 'synced');
+            }
+            const updated = sqliteService.getBookmarks();
+            return updated.map((b) => b.lessonId);
           }
         }
       } catch {
-        // Fall through to local cache on network/auth failure
+        // Fallback to local SQLite on network failure
       }
     }
 
-    // 2. Fallback to local AsyncStorage
-    try {
-      const jsonValue = await AsyncStorage.getItem(BOOKMARKS_STORAGE_KEY);
-      return jsonValue != null ? JSON.parse(jsonValue) : [];
-    } catch {
-      return [];
-    }
+    return localIds;
   },
 
   async isBookmarked(lessonId: string): Promise<boolean> {
@@ -46,26 +43,21 @@ export const bookmarkService = {
   },
 
   async addBookmark(lessonId: string, notes?: string): Promise<string[]> {
-    // 1. Update local storage first
-    let updated: string[] = [];
-    try {
-      const ids = await this.getBookmarkedIds();
-      if (!ids.includes(lessonId)) {
-        updated = [lessonId, ...ids];
-        await AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(updated));
-      } else {
-        updated = ids;
-      }
-    } catch {
-      updated = [lessonId];
-    }
+    // 1. Save to SQLite with pending_sync status initially
+    sqliteService.addBookmark(lessonId, 'pending_sync');
 
-    // 2. If authenticated, persist to Supabase
+    // 2. Enqueue for offline sync
+    sqliteService.enqueueSync('bookmark', lessonId, 'upsert', {
+      notes: notes || null,
+      savedAt: new Date().toISOString(),
+    });
+
+    // 3. If online and authenticated, attempt immediate sync
     if (isSupabaseConfigured()) {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
-          await supabase.from('bookmarks').upsert(
+          const { error } = await supabase.from('bookmarks').upsert(
             {
               user_id: user.id,
               lesson_id: lessonId,
@@ -73,25 +65,27 @@ export const bookmarkService = {
             },
             { onConflict: 'user_id,lesson_id' }
           );
+          if (!error) {
+            sqliteService.addBookmark(lessonId, 'synced');
+          }
         }
       } catch {
-        // Cloud sync failure; local bookmark remains preserved
+        // Retained in SQLite and sync queue
       }
     }
 
-    return updated;
+    const records = sqliteService.getBookmarks();
+    return records.map((b) => b.lessonId);
   },
 
   async removeBookmark(lessonId: string): Promise<string[]> {
-    let updated: string[] = [];
-    try {
-      const ids = await this.getBookmarkedIds();
-      updated = ids.filter((id) => id !== lessonId);
-      await AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(updated));
-    } catch {
-      updated = [];
-    }
+    // 1. Remove from SQLite
+    sqliteService.removeBookmark(lessonId);
 
+    // 2. Enqueue deletion for sync
+    sqliteService.enqueueSync('bookmark', lessonId, 'delete', {});
+
+    // 3. If online and authenticated, attempt immediate deletion in cloud
     if (isSupabaseConfigured()) {
       try {
         const { data: { user } } = await supabase.auth.getUser();
@@ -103,11 +97,12 @@ export const bookmarkService = {
             .eq('lesson_id', lessonId);
         }
       } catch {
-        // Fallback handled locally
+        // Enqueued deletion will be processed when online
       }
     }
 
-    return updated;
+    const records = sqliteService.getBookmarks();
+    return records.map((b) => b.lessonId);
   },
 
   async toggleBookmark(lessonId: string): Promise<{ bookmarked: boolean; allIds: string[] }> {
@@ -123,9 +118,7 @@ export const bookmarkService = {
   },
 
   async clearAllBookmarks(): Promise<void> {
-    try {
-      await AsyncStorage.removeItem(BOOKMARKS_STORAGE_KEY);
-    } catch {}
+    sqliteService.clearAllBookmarks();
 
     if (isSupabaseConfigured()) {
       try {

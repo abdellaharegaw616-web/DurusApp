@@ -11,6 +11,8 @@ import { AuthProvider } from '@/context/AuthContext';
 import { LanguageProvider } from '@/i18n/LanguageContext';
 import { BookmarkProvider } from '@/context/BookmarkContext';
 import { PlayerProvider } from '@/context/PlayerContext';
+import { NetworkProvider } from '@/context/NetworkContext';
+import { OfflineBanner } from '@/components/OfflineBanner';
 import { Palette } from '@/constants/Colors';
 
 export {
@@ -46,15 +48,17 @@ export default function RootLayout() {
   }
 
   return (
-    <AuthProvider>
-      <LanguageProvider>
-        <BookmarkProvider>
-          <PlayerProvider>
-            <RootLayoutNav />
-          </PlayerProvider>
-        </BookmarkProvider>
-      </LanguageProvider>
-    </AuthProvider>
+    <NetworkProvider>
+      <AuthProvider>
+        <LanguageProvider>
+          <BookmarkProvider>
+            <PlayerProvider>
+              <RootLayoutNav />
+            </PlayerProvider>
+          </BookmarkProvider>
+        </LanguageProvider>
+      </AuthProvider>
+    </NetworkProvider>
   );
 }
 
@@ -87,6 +91,7 @@ function RootLayoutNav() {
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? customDarkTheme : customLightTheme}>
+      <OfflineBanner />
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
