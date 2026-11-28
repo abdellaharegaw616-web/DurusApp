@@ -4,7 +4,10 @@ import { Database } from '@/types/database';
 
 // Read public environment variables exposed by Expo
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+const supabaseAnonKey =
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  '';
 
 /**
  * Returns true only when valid non-placeholder Supabase credentials are configured.
@@ -21,14 +24,44 @@ export function isSupabaseConfigured(): boolean {
 const clientUrl = isSupabaseConfigured() ? supabaseUrl : 'https://placeholder.supabase.co';
 const clientKey = isSupabaseConfigured() ? supabaseAnonKey : 'placeholder-anon-key';
 
+// SSR / Node.js safe storage adapter to prevent "ReferenceError: window is not defined"
+const isServerEnvironment = typeof window === 'undefined';
+
+const safeStorage = {
+  getItem: async (key: string): Promise<string | null> => {
+    if (isServerEnvironment) return null;
+    try {
+      return await AsyncStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  setItem: async (key: string, value: string): Promise<void> => {
+    if (isServerEnvironment) return;
+    try {
+      await AsyncStorage.setItem(key, value);
+    } catch {
+      // Ignored
+    }
+  },
+  removeItem: async (key: string): Promise<void> => {
+    if (isServerEnvironment) return;
+    try {
+      await AsyncStorage.removeItem(key);
+    } catch {
+      // Ignored
+    }
+  },
+};
+
 export const supabase: any = createClient(
   clientUrl,
   clientKey,
   {
     auth: {
-      storage: AsyncStorage,
-      autoRefreshToken: true,
-      persistSession: true,
+      storage: safeStorage,
+      autoRefreshToken: !isServerEnvironment,
+      persistSession: !isServerEnvironment,
       detectSessionInUrl: false,
     },
   }
