@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Lesson, SortOption, CategoryKey, MediaAvailability } from '@/types';
-import { SAMPLE_LESSONS } from '@/constants/sampleData';
+import { Lesson, SortOption, CategoryKey, MediaAvailability, Teacher } from '@/types';
+import { SAMPLE_LESSONS, SAMPLE_TEACHERS } from '@/constants/sampleData';
 import { supabase, isSupabaseConfigured } from './supabase';
 
 const LESSONS_CACHE_KEY = '@durus_cached_lessons_v1';
@@ -90,6 +90,14 @@ export const lessonService = {
     return SAMPLE_LESSONS;
   },
 
+  getAllTeachers(): Teacher[] {
+    return Object.values(SAMPLE_TEACHERS);
+  },
+
+  getTeacherById(id: string): Teacher | undefined {
+    return SAMPLE_TEACHERS[id];
+  },
+
   getLessonById(id: string): Lesson | undefined {
     return SAMPLE_LESSONS.find((l) => l.id === id);
   },
@@ -98,19 +106,42 @@ export const lessonService = {
     return SAMPLE_LESSONS.filter((l) => l.isFeatured);
   },
 
-  getLessonsByCategory(categoryKey: string, sort: SortOption = 'newest'): Lesson[] {
-    const list =
-      categoryKey === 'all'
-        ? [...SAMPLE_LESSONS]
-        : SAMPLE_LESSONS.filter((l) => l.categoryKey === categoryKey);
+  getLessonsByTeacher(teacherId: string, sort: SortOption = 'order_asc'): Lesson[] {
+    const list = SAMPLE_LESSONS.filter((l) => l.teacherId === teacherId);
     return this.sortLessons(list, sort);
   },
 
-  searchLessons(query: string, categoryKey?: string, sort: SortOption = 'newest'): Lesson[] {
+  getLessonsByCategory(
+    categoryKey: string,
+    sort: SortOption = 'order_asc',
+    teacherId?: string
+  ): Lesson[] {
+    let list =
+      categoryKey === 'all'
+        ? [...SAMPLE_LESSONS]
+        : SAMPLE_LESSONS.filter((l) => l.categoryKey === categoryKey);
+    if (teacherId && teacherId !== 'all') {
+      list = list.filter((l) => l.teacherId === teacherId);
+    }
+    return this.sortLessons(list, sort);
+  },
+
+  searchLessons(
+    query: string,
+    categoryKey?: string,
+    sort: SortOption = 'newest',
+    teacherId?: string
+  ): Lesson[] {
     const cleanQuery = query.toLowerCase().trim();
     let results = SAMPLE_LESSONS.filter((l) => {
-      const matchesCategory = !categoryKey || categoryKey === 'all' || l.categoryKey === categoryKey;
+      const matchesCategory =
+        !categoryKey || categoryKey === 'all' || l.categoryKey === categoryKey;
       if (!matchesCategory) return false;
+
+      const matchesTeacher =
+        !teacherId || teacherId === 'all' || l.teacherId === teacherId;
+      if (!matchesTeacher) return false;
+
       if (!cleanQuery) return true;
 
       const inTitle =
@@ -123,7 +154,10 @@ export const lessonService = {
         l.teacher.nameAr.includes(cleanQuery) ||
         l.teacher.nameAm.includes(cleanQuery);
 
-      return inTitle || inTeacher;
+      const inSeries =
+        l.seriesName && l.seriesName.toLowerCase().includes(cleanQuery);
+
+      return inTitle || inTeacher || inSeries;
     });
 
     return this.sortLessons(results, sort);
@@ -141,6 +175,13 @@ export const lessonService = {
   sortLessons(list: Lesson[], sort: SortOption): Lesson[] {
     const sorted = [...list];
     switch (sort) {
+      case 'order_asc':
+        return sorted.sort((a, b) => {
+          const orderA = a.orderIndex ?? 9999;
+          const orderB = b.orderIndex ?? 9999;
+          if (orderA !== orderB) return orderA - orderB;
+          return new Date(a.publishDate).getTime() - new Date(b.publishDate).getTime();
+        });
       case 'newest':
         return sorted.sort(
           (a, b) => new Date(b.publishDate).getTime() - new Date(a.publishDate).getTime()
@@ -162,6 +203,7 @@ export const lessonService = {
 
   async fetchPublishedLessons(options?: {
     categoryKey?: string;
+    teacherId?: string;
     sort?: SortOption;
     search?: string;
   }): Promise<LessonFetchResult> {
@@ -169,6 +211,9 @@ export const lessonService = {
       let filtered = [...SAMPLE_LESSONS];
       if (options?.categoryKey && options.categoryKey !== 'all') {
         filtered = filtered.filter((l) => l.categoryKey === options.categoryKey);
+      }
+      if (options?.teacherId && options.teacherId !== 'all') {
+        filtered = filtered.filter((l) => l.teacherId === options.teacherId);
       }
       if (options?.search) {
         const q = options.search.toLowerCase().trim();
@@ -181,7 +226,7 @@ export const lessonService = {
         );
       }
       return {
-        lessons: this.sortLessons(filtered, options?.sort || 'newest'),
+        lessons: this.sortLessons(filtered, options?.sort || 'order_asc'),
         isFromSupabase: false,
         isSample: true,
       };

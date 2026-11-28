@@ -40,16 +40,23 @@ export const translations = {
     allCategories: 'All Categories',
     filterByTopic: 'Explore classical and contemporary Islamic sciences',
     noLessonsFound: 'No lessons match your search criteria.',
+    tryAdjustingSearch: 'Try adjusting your search terms or filters.',
     categoryLessons: 'Category Lessons',
     totalLessons: 'lessons available',
 
     // Category Details
     allLessonsInCategory: 'All Lessons in this Category',
     sortBy: 'Sort by',
+    sortOrderAsc: 'Series Order (1→N)',
     sortNewest: 'Newest First',
     sortDuration: 'Longest Duration',
     sortTitleAsc: 'Title (A-Z)',
     sortTitleDesc: 'Title (Z-A)',
+    filterByTeacher: 'Filter by Ustaz',
+    allTeachers: 'All Asatidha',
+    browseByTeacher: 'Browse by Ustaz',
+    browseByCategory: 'Browse by Category',
+    dersNumber: 'Ders',
 
     // Audio Player
     nowPlaying: 'Now Playing',
@@ -194,16 +201,23 @@ export const translations = {
     allCategories: 'جميع الأقسام',
     filterByTopic: 'اكتشف العلوم الشرعية الأصيلة والمباحث العلمية',
     noLessonsFound: 'لم يتم العثور على دروس تطابق بحثك.',
+    tryAdjustingSearch: 'جرب تعديل كلمات البحث أو تغيير عوامل التصفية.',
     categoryLessons: 'دروس هذا القسم',
     totalLessons: 'درساً متاحاً',
 
     // Category Details
     allLessonsInCategory: 'جميع الدروس المندرجة تحت هذا القسم',
     sortBy: 'ترتيب حسب',
+    sortOrderAsc: 'ترتيب السلسلة (١←ن)',
     sortNewest: 'الأحدث أولاً',
     sortDuration: 'الأطول مدة',
     sortTitleAsc: 'العنوان (أ-ي)',
     sortTitleDesc: 'العنوان (ي-أ)',
+    filterByTeacher: 'تصفية حسب الشيخ',
+    allTeachers: 'جميع المشايخ',
+    browseByTeacher: 'الدروس حسب المشايخ',
+    browseByCategory: 'الدروس حسب الأبواب',
+    dersNumber: 'درس',
 
     // Audio Player
     nowPlaying: 'قيد التشغيل الآن',
@@ -348,16 +362,23 @@ export const translations = {
     allCategories: 'ሁሉም ዘርፎች',
     filterByTopic: 'ትክክለኛ ኢስላማዊ እውቀቶችንና ዘርፎችን ያግኙ',
     noLessonsFound: 'የተፈለገው ትምህርት አልተገኘም።',
+    tryAdjustingSearch: 'እባክዎ የተለየ የፍለጋ ቃል ይጠቀሙ ወይም ማጣሪያዎችን ይቀይሩ።',
     categoryLessons: 'የዚህ ዘርፍ ትምህርቶች',
     totalLessons: 'ትምህርቶች ይገኛሉ',
 
     // Category Details
     allLessonsInCategory: 'በዚህ ዘርፍ ስር ያሉ ሁሉም ትምህርቶች',
     sortBy: 'አደራድር በ',
+    sortOrderAsc: 'የደርስ ቅደም ተከተል (1→N)',
     sortNewest: 'አዳዲሶች መጀመሪያ',
     sortDuration: 'ረዣዥም ትምህርቶች',
     sortTitleAsc: 'የርዕስ ቅደም ተከተል (A-Z)',
     sortTitleDesc: 'የርዕስ ቅደም ተከተል (Z-A)',
+    filterByTeacher: 'በኡስታዝ አጣራ',
+    allTeachers: 'ሁሉም አስታማሪዎች',
+    browseByTeacher: 'በአስተማሪዎች ፈልግ',
+    browseByCategory: 'በምድቦች ፈልግ',
+    dersNumber: 'ደርስ',
 
     // Audio Player
     nowPlaying: 'በመጫወት ላይ',

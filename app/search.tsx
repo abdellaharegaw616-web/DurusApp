@@ -24,21 +24,55 @@ import { SortOption } from '@/types';
 
 export default function SearchScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ q?: string; category?: string }>();
+  const params = useLocalSearchParams<{
+    q?: string;
+    category?: string;
+    teacher?: string;
+  }>();
   const { t, language } = useLanguage();
 
   const [query, setQuery] = useState(params.q || '');
   const [selectedCategory, setSelectedCategory] = useState<string>(
     params.category || 'all'
   );
-  const [sortOption, setSortOption] = useState<SortOption>('newest');
+  const [selectedTeacher, setSelectedTeacher] = useState<string>(
+    params.teacher || 'all'
+  );
+  const [sortOption, setSortOption] = useState<SortOption>('order_asc');
   const [showSortMenu, setShowSortMenu] = useState(false);
 
-  const results = useMemo(() => {
-    return lessonService.searchLessons(query, selectedCategory, sortOption);
-  }, [query, selectedCategory, sortOption]);
+  const teachers = lessonService.getAllTeachers();
 
-  const popularKeywords = ['Tawheed', 'Wudu', 'Salah', 'Hadith', 'Tafsir', 'Abu Juweyriyaa'];
+  const results = useMemo(() => {
+    return lessonService.searchLessons(
+      query,
+      selectedCategory,
+      sortOption,
+      selectedTeacher
+    );
+  }, [query, selectedCategory, sortOption, selectedTeacher]);
+
+  const popularKeywords = [
+    'Kitab At-Tawheed',
+    'Al-Usul Ath-Thalathah',
+    'Al-Qawa\'id Al-Arba\'',
+    'Umdat Al-Ahkam',
+    'Abu Juweyriyaa',
+    'Abu Nimr',
+    'Sadat Kemal',
+  ];
+
+  const hasActiveFilters =
+    query.trim().length > 0 ||
+    selectedCategory !== 'all' ||
+    selectedTeacher !== 'all';
+
+  const clearAllFilters = () => {
+    setQuery('');
+    setSelectedCategory('all');
+    setSelectedTeacher('all');
+    setSortOption('order_asc');
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -86,6 +120,7 @@ export default function SearchScreen() {
           <Text style={styles.sortMenuLabel}>{t('sortBy')}:</Text>
           <View style={styles.sortOptionsRow}>
             {[
+              { key: 'order_asc' as SortOption, label: t('sortOrderAsc') },
               { key: 'newest' as SortOption, label: t('sortNewest') },
               { key: 'duration' as SortOption, label: t('sortDuration') },
               { key: 'title_asc' as SortOption, label: t('sortTitleAsc') },
@@ -115,15 +150,87 @@ export default function SearchScreen() {
         </View>
       )}
 
-      {/* Category Filter Chips */}
-      <View style={styles.chipsRow}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
+      {/* Teacher / Ustaz Filter Chips */}
+      <View style={styles.chipsSection}>
+        <Text style={styles.chipSectionTitle}>{t('filterByTeacher')}</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsScroll}
+        >
           <TouchableOpacity
-            style={[styles.filterChip, selectedCategory === 'all' && styles.filterChipActive]}
+            style={[
+              styles.filterChip,
+              selectedTeacher === 'all' && styles.filterChipActive,
+            ]}
+            onPress={() => setSelectedTeacher('all')}
+          >
+            <Text
+              style={[
+                styles.filterChipText,
+                selectedTeacher === 'all' && styles.filterChipTextActive,
+              ]}
+            >
+              {t('allTeachers')}
+            </Text>
+          </TouchableOpacity>
+          {teachers.map((tch) => {
+            const isSelected = selectedTeacher === tch.id;
+            const name =
+              language === 'ar'
+                ? tch.nameAr
+                : language === 'am'
+                ? tch.nameAm
+                : tch.nameEn;
+
+            return (
+              <TouchableOpacity
+                key={tch.id}
+                style={[
+                  styles.filterChip,
+                  isSelected && styles.filterChipActive,
+                ]}
+                onPress={() => setSelectedTeacher(tch.id)}
+              >
+                <Ionicons
+                  name="person-outline"
+                  size={12}
+                  color={isSelected ? Palette.white : Palette.forestGreen}
+                  style={{ marginRight: 4 }}
+                />
+                <Text
+                  style={[
+                    styles.filterChipText,
+                    isSelected && styles.filterChipTextActive,
+                  ]}
+                >
+                  {name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Category Filter Chips */}
+      <View style={styles.chipsSection}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsScroll}
+        >
+          <TouchableOpacity
+            style={[
+              styles.filterChip,
+              selectedCategory === 'all' && styles.filterChipActive,
+            ]}
             onPress={() => setSelectedCategory('all')}
           >
             <Text
-              style={[styles.filterChipText, selectedCategory === 'all' && styles.filterChipTextActive]}
+              style={[
+                styles.filterChipText,
+                selectedCategory === 'all' && styles.filterChipTextActive,
+              ]}
             >
               {t('allCategories')}
             </Text>
@@ -140,11 +247,17 @@ export default function SearchScreen() {
             return (
               <TouchableOpacity
                 key={cat.id}
-                style={[styles.filterChip, isSelected && styles.filterChipActive]}
+                style={[
+                  styles.filterChip,
+                  isSelected && styles.filterChipActive,
+                ]}
                 onPress={() => setSelectedCategory(cat.key)}
               >
                 <Text
-                  style={[styles.filterChipText, isSelected && styles.filterChipTextActive]}
+                  style={[
+                    styles.filterChipText,
+                    isSelected && styles.filterChipTextActive,
+                  ]}
                 >
                   {title}
                 </Text>
@@ -155,8 +268,11 @@ export default function SearchScreen() {
       </View>
 
       {/* Main Results or Popular suggestions */}
-      <ScrollView contentContainerStyle={styles.resultsScroll} showsVerticalScrollIndicator={false}>
-        {query.trim().length === 0 && (
+      <ScrollView
+        contentContainerStyle={styles.resultsScroll}
+        showsVerticalScrollIndicator={false}
+      >
+        {query.trim().length === 0 && !hasActiveFilters && (
           <View style={styles.popularWrap}>
             <Text style={styles.popularTitle}>{t('popularTopics')}</Text>
             <View style={styles.popularTagsContainer}>
@@ -166,7 +282,11 @@ export default function SearchScreen() {
                   onPress={() => setQuery(kw)}
                   style={styles.popularTag}
                 >
-                  <Ionicons name="search-outline" size={12} color={Palette.forestGreen} />
+                  <Ionicons
+                    name="search-outline"
+                    size={12}
+                    color={Palette.forestGreen}
+                  />
                   <Text style={styles.popularTagText}>{kw}</Text>
                 </TouchableOpacity>
               ))}
@@ -174,24 +294,28 @@ export default function SearchScreen() {
           </View>
         )}
 
-        {/* Results summary */}
+        {/* Results summary & Active Filter Bar */}
         <View style={styles.summaryRow}>
           <Text style={styles.summaryText}>
             {results.length} {t('categoryLessons')}
-            {query.trim().length > 0 ? ` for "${query}"` : ''}
           </Text>
+          {hasActiveFilters && (
+            <TouchableOpacity
+              onPress={clearAllFilters}
+              style={styles.clearFilterBtn}
+            >
+              <Ionicons name="close-circle" size={14} color={Palette.forestGreen} />
+              <Text style={styles.clearFilterText}>Reset Filters</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {results.length === 0 ? (
           <EmptyView
-            icon="search"
             title={t('noLessonsFound')}
-            subtitle="Try checking for typos or searching by teacher name (e.g. Abu Juweyriyaa)."
-            actionTitle="Clear Search"
-            onAction={() => {
-              setQuery('');
-              setSelectedCategory('all');
-            }}
+            subtitle={t('tryAdjustingSearch')}
+            actionTitle={t('allCategories')}
+            onAction={clearAllFilters}
           />
         ) : (
           results.map((lesson) => (
@@ -293,17 +417,28 @@ const styles = StyleSheet.create({
     color: Palette.white,
     fontWeight: 'bold',
   },
-  chipsRow: {
-    marginBottom: Spacing.xs,
+  chipsSection: {
+    marginBottom: 4,
+  },
+  chipSectionTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Palette.mutedText,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    paddingHorizontal: Spacing.lg,
+    marginBottom: 2,
   },
   chipsScroll: {
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.xs,
+    paddingVertical: 2,
     gap: Spacing.xs,
   },
   filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
+    paddingVertical: 5,
     borderRadius: Spacing.chipRadius,
     backgroundColor: Palette.white,
     borderWidth: 1,
@@ -314,7 +449,7 @@ const styles = StyleSheet.create({
     borderColor: Palette.forestGreen,
   },
   filterChipText: {
-    fontSize: Typography.fontSizes.xs + 1,
+    fontSize: Typography.fontSizes.xs,
     color: Palette.darkText,
     fontWeight: '500',
   },
@@ -363,11 +498,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginVertical: Spacing.xs + 2,
   },
   summaryText: {
     fontSize: Typography.fontSizes.xs + 1,
     color: Palette.mutedText,
+    fontWeight: '600',
+  },
+  clearFilterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    backgroundColor: '#E8F5E9',
+    borderRadius: 4,
+  },
+  clearFilterText: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.forestGreen,
     fontWeight: '600',
   },
 });

@@ -86,6 +86,17 @@ export const LessonCard: React.FC<LessonCardProps> = ({
 
           {/* Tags & Metadata */}
           <View style={styles.tagsRow}>
+            {lesson.orderIndex !== undefined && (
+              <View style={styles.orderBadge}>
+                <Text style={styles.orderBadgeText}>
+                  {language === 'am'
+                    ? `ደርስ ${lesson.orderIndex}`
+                    : language === 'ar'
+                    ? `درس ${lesson.orderIndex}`
+                    : `Ders ${lesson.orderIndex}`}
+                </Text>
+              </View>
+            )}
             <View style={styles.tagItem}>
               <Ionicons name="time-outline" size={13} color={Palette.forestGreen} />
               <Text style={styles.tagText}>{lesson.duration}</Text>
@@ -226,6 +237,17 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '700',
     color: Palette.forestGreen,
+  },
+  orderBadge: {
+    backgroundColor: Palette.forestGreen,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  orderBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: Palette.gold,
   },
   actionsColumn: {
     alignItems: 'center',

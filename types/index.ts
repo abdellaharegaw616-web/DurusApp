@@ -46,6 +46,8 @@ export interface MediaAvailability {
 
 export interface Lesson {
   id: string;
+  orderIndex?: number;
+  seriesName?: string;
   titleEn: string;
   titleAr: string;
   titleAm: string;
@@ -71,7 +73,7 @@ export interface Lesson {
 // Backward compatibility alias for Phase 1
 export type SampleLesson = Lesson;
 
-export type SortOption = 'newest' | 'duration' | 'title_asc' | 'title_desc';
+export type SortOption = 'newest' | 'order_asc' | 'duration' | 'title_asc' | 'title_desc';
 
 export interface DownloadItem {
   id: string;

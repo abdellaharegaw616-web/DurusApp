@@ -26,16 +26,23 @@ export default function CategoryDetailsScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, language } = useLanguage();
-  const [sortOption, setSortOption] = useState<SortOption>('newest');
+  const [sortOption, setSortOption] = useState<SortOption>('order_asc');
+  const [selectedTeacher, setSelectedTeacher] = useState<string>('all');
 
   const category = useMemo(() => {
     return categoryService.getCategoryByKey(id || '');
   }, [id]);
 
+  const teachers = lessonService.getAllTeachers();
+
   const lessons = useMemo(() => {
     if (!category) return [];
-    return lessonService.getLessonsByCategory(category.key, sortOption);
-  }, [category, sortOption]);
+    return lessonService.getLessonsByCategory(
+      category.key,
+      sortOption,
+      selectedTeacher
+    );
+  }, [category, sortOption, selectedTeacher]);
 
   if (!category) {
     return (
@@ -125,6 +132,7 @@ export default function CategoryDetailsScreen() {
           <Text style={styles.sortBarLabel}>{t('sortBy')}:</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sortScroll}>
             {[
+              { key: 'order_asc' as SortOption, label: t('sortOrderAsc') },
               { key: 'newest' as SortOption, label: t('sortNewest') },
               { key: 'duration' as SortOption, label: t('sortDuration') },
               { key: 'title_asc' as SortOption, label: t('sortTitleAsc') },
@@ -147,6 +155,57 @@ export default function CategoryDetailsScreen() {
                 </Text>
               </TouchableOpacity>
             ))}
+          </ScrollView>
+        </View>
+
+        {/* Teacher Filter Bar */}
+        <View style={styles.sortBar}>
+          <Text style={styles.sortBarLabel}>{t('filterByTeacher')}:</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sortScroll}>
+            <TouchableOpacity
+              style={[
+                styles.sortChip,
+                selectedTeacher === 'all' && styles.sortChipActive,
+              ]}
+              onPress={() => setSelectedTeacher('all')}
+            >
+              <Text
+                style={[
+                  styles.sortChipText,
+                  selectedTeacher === 'all' && styles.sortChipTextActive,
+                ]}
+              >
+                {t('allTeachers')}
+              </Text>
+            </TouchableOpacity>
+            {teachers.map((tch) => {
+              const isSelected = selectedTeacher === tch.id;
+              const name =
+                language === 'ar'
+                  ? tch.nameAr
+                  : language === 'am'
+                  ? tch.nameAm
+                  : tch.nameEn;
+              return (
+                <TouchableOpacity
+                  key={tch.id}
+                  style={[
+                    styles.sortChip,
+                    isSelected && styles.sortChipActive,
+                  ]}
+                  onPress={() => setSelectedTeacher(tch.id)}
+                >
+                  <Text
+                    style={[
+                      styles.sortChipText,
+                      isSelected && styles.sortChipTextActive,
+                    ]}
+                  >
+                    {name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         </View>
 
