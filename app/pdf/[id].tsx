@@ -18,7 +18,8 @@ import { Typography, Spacing } from '@/constants/Theme';
 import { lessonService } from '@/services/lessonService';
 import { progressService } from '@/services/progressService';
 import { useLanguage } from '@/i18n/LanguageContext';
-import { openOfficialTelegram, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
+import { openTelegramPost, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
+import { storageService } from '@/services/storageService';
 
 type ReaderTheme = 'day' | 'night' | 'sepia';
 
@@ -29,18 +30,25 @@ export default function PdfViewerScreen() {
 
   const [readerTheme, setReaderTheme] = useState<ReaderTheme>('day');
   const [fontSizeOffset, setFontSizeOffset] = useState<number>(0);
-  const [downloadFeedback, setDownloadFeedback] = useState<boolean>(false);
+  const [downloadFeedback, setDownloadFeedback] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState<boolean>(false);
+  const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   const lesson = lessonService.getLessonById(id || '');
+  const pdfFilename = `${lesson?.id || id}_notes.pdf`;
+  const pdfStoragePath = `pdfs/${pdfFilename}`;
 
   React.useEffect(() => {
     if (lesson?.id) {
+      storageService.isDownloaded(pdfFilename).then((res) => {
+        setIsDownloaded(res.isDownloaded);
+      });
       progressService.getReadingProgress(lesson.id).then((p) => {
         if (p) setCurrentPage(p.lastPage);
       });
     }
-  }, [lesson?.id]);
+  }, [lesson?.id, pdfFilename]);
 
   React.useEffect(() => {
     if (lesson?.id) {
@@ -48,6 +56,38 @@ export default function PdfViewerScreen() {
       progressService.saveReadingProgress(lesson.id, currentPage, totalPages, currentPage >= totalPages);
     }
   }, [currentPage, lesson?.id]);
+
+  const handleDownload = async () => {
+    setIsDownloading(true);
+    setDownloadFeedback(null);
+    try {
+      const res = await storageService.downloadAndVerify(pdfStoragePath, pdfFilename, 'lesson-pdfs');
+      if (res.success) {
+        setIsDownloaded(true);
+        setDownloadFeedback('PDF downloaded and verified successfully for offline reading.');
+      } else {
+        setDownloadFeedback(`Download failed: ${res.error}`);
+      }
+    } finally {
+      setIsDownloading(false);
+      setTimeout(() => setDownloadFeedback(null), 4000);
+    }
+  };
+
+  const handleOpenNativePdf = async () => {
+    const res = await storageService.openPdf(pdfStoragePath, pdfFilename);
+    if (!res.success) {
+      setDownloadFeedback(res.error || 'Could not open document.');
+      setTimeout(() => setDownloadFeedback(null), 3500);
+    }
+  };
+
+  const handleDeletePdf = async () => {
+    await storageService.removeDownloadedMedia(pdfFilename);
+    setIsDownloaded(false);
+    setDownloadFeedback('Downloaded PDF removed from local device storage.');
+    setTimeout(() => setDownloadFeedback(null), 3000);
+  };
 
   if (!lesson) {
     return (
@@ -136,11 +176,6 @@ export default function PdfViewerScreen() {
     } catch {
       // Ignored
     }
-  };
-
-  const handleDownload = () => {
-    setDownloadFeedback(true);
-    setTimeout(() => setDownloadFeedback(false), 3000);
   };
 
   return (
@@ -243,10 +278,8 @@ export default function PdfViewerScreen() {
       {/* Download confirmation feedback banner */}
       {downloadFeedback && (
         <View style={styles.feedbackBanner}>
-          <Ionicons name="checkmark-circle" size={16} color={Palette.white} />
-          <Text style={styles.feedbackText}>
-            PDF saved to offline downloads cache ({lesson.media.pdfFileSize}).
-          </Text>
+          <Ionicons name="information-circle" size={16} color={Palette.white} />
+          <Text style={styles.feedbackText}>{downloadFeedback}</Text>
         </View>
       )}
 
@@ -303,19 +336,50 @@ export default function PdfViewerScreen() {
 
         {/* Action Buttons Toolbar */}
         <View style={styles.bottomActions}>
-          <TouchableOpacity
-            style={styles.downloadBtn}
-            onPress={handleDownload}
-            accessibilityRole="button"
-            accessibilityLabel={t('downloadPdf')}
-          >
-            <Ionicons name="download-outline" size={18} color={Palette.white} />
-            <Text style={styles.downloadBtnText}>{t('downloadPdf')}</Text>
-          </TouchableOpacity>
+          {isDownloaded ? (
+            <>
+              <TouchableOpacity
+                style={styles.downloadBtn}
+                onPress={handleOpenNativePdf}
+                accessibilityRole="button"
+                accessibilityLabel="Open in Native PDF Viewer"
+              >
+                <Ionicons name="open-outline" size={18} color={Palette.white} />
+                <Text style={styles.downloadBtnText}>Open Native Viewer</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.downloadBtn, { backgroundColor: '#DC2626' }]}
+                onPress={handleDeletePdf}
+                accessibilityRole="button"
+                accessibilityLabel="Remove offline file"
+              >
+                <Ionicons name="trash-outline" size={18} color={Palette.white} />
+                <Text style={styles.downloadBtnText}>Remove Local File</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity
+              style={styles.downloadBtn}
+              onPress={handleDownload}
+              disabled={isDownloading}
+              accessibilityRole="button"
+              accessibilityLabel={t('downloadPdf')}
+            >
+              <Ionicons
+                name={isDownloading ? 'hourglass-outline' : 'download-outline'}
+                size={18}
+                color={Palette.white}
+              />
+              <Text style={styles.downloadBtnText}>
+                {isDownloading ? 'Downloading...' : t('downloadPdf')}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             style={styles.telegramBtn}
-            onPress={openOfficialTelegram}
+            onPress={() => openTelegramPost(lesson.telegramPostUrl)}
             accessibilityRole="button"
             accessibilityLabel={t('openTelegram')}
           >

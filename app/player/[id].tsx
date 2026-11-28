@@ -17,7 +17,7 @@ import { lessonService } from '@/services/lessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { usePlayer } from '@/context/PlayerContext';
 import { useBookmarks } from '@/context/BookmarkContext';
-import { openOfficialTelegram } from '@/utils/openTelegram';
+import { openTelegramPost } from '@/utils/openTelegram';
 
 function formatSeconds(secs: number): string {
   const m = Math.floor(secs / 60);
@@ -33,6 +33,9 @@ export default function AudioPlayerScreen() {
   const {
     currentLesson,
     isPlaying,
+    isLoading,
+    isLocalFile,
+    errorMessage,
     position,
     duration,
     playbackSpeed,
@@ -116,9 +119,19 @@ export default function AudioPlayerScreen() {
             </View>
           </View>
           <View style={styles.sampleBadge}>
-            <Text style={styles.sampleBadgeText}>{t('sampleBadge')}</Text>
+            <Text style={styles.sampleBadgeText}>
+              {isLocalFile ? 'Offline Verified Audio' : t('sampleBadge')}
+            </Text>
           </View>
         </View>
+
+        {/* Playback Error Alert if any */}
+        {errorMessage && (
+          <View style={styles.errorBox}>
+            <Ionicons name="alert-circle" size={16} color="#DC2626" />
+            <Text style={styles.errorBoxText}>{errorMessage}</Text>
+          </View>
+        )}
 
         {/* Track Metadata */}
         <View style={styles.metaSection}>
@@ -186,11 +199,15 @@ export default function AudioPlayerScreen() {
             accessibilityRole="button"
             accessibilityLabel={isPlaying ? t('pause') : t('play')}
           >
-            <Ionicons
-              name={isPlaying ? 'pause' : 'play'}
-              size={36}
-              color={Palette.forestGreen}
-            />
+            {isLoading ? (
+              <Ionicons name="hourglass" size={32} color={Palette.forestGreen} />
+            ) : (
+              <Ionicons
+                name={isPlaying ? 'pause' : 'play'}
+                size={36}
+                color={Palette.forestGreen}
+              />
+            )}
           </TouchableOpacity>
 
           {/* 15s Forward */}
@@ -205,13 +222,13 @@ export default function AudioPlayerScreen() {
             <Text style={styles.skipLabel}>15</Text>
           </TouchableOpacity>
 
-          {/* Telegram shortcut */}
+          {/* Telegram shortcut to verified post */}
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={openOfficialTelegram}
+            onPress={() => openTelegramPost(activeLesson.telegramPostUrl)}
             style={styles.speedBtn}
             accessibilityRole="button"
-            accessibilityLabel="Open Telegram channel"
+            accessibilityLabel="Open Telegram post"
           >
             <Ionicons name="paper-plane" size={18} color={Palette.gold} />
           </TouchableOpacity>
@@ -497,5 +514,22 @@ const styles = StyleSheet.create({
     color: Palette.goldLight,
     flex: 1,
     fontStyle: 'italic',
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(220, 38, 38, 0.25)',
+    borderWidth: 1,
+    borderColor: '#DC2626',
+    borderRadius: Spacing.buttonRadius,
+    padding: Spacing.sm + 2,
+    marginVertical: Spacing.sm,
+    width: '100%',
+  },
+  errorBoxText: {
+    color: Palette.white,
+    fontSize: Typography.fontSizes.xs + 1,
+    flex: 1,
   },
 });

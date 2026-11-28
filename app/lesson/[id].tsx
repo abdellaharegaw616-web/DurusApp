@@ -23,7 +23,7 @@ import { progressService, ListeningProgress, ReadingProgress } from '@/services/
 import { useLanguage } from '@/i18n/LanguageContext';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { usePlayer } from '@/context/PlayerContext';
-import { openOfficialTelegram, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
+import { openTelegramPost, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
 
 export default function LessonDetailsScreen() {
   const router = useRouter();
@@ -270,7 +270,7 @@ export default function LessonDetailsScreen() {
             title={t('openTelegram')}
             variant="telegram"
             icon="paper-plane"
-            onPress={openOfficialTelegram}
+            onPress={() => openTelegramPost(lesson.telegramPostUrl)}
             style={styles.secondaryMediaBtn}
           />
         </View>
@@ -301,7 +301,7 @@ export default function LessonDetailsScreen() {
           <Text style={styles.telegramHint}>
             To access verified audio files, study materials, and submit questions, visit the official channel:
           </Text>
-          <TouchableOpacity onPress={openOfficialTelegram} style={styles.telegramLinkWrap}>
+          <TouchableOpacity onPress={() => openTelegramPost(lesson.telegramPostUrl)} style={styles.telegramLinkWrap}>
             <Ionicons name="paper-plane" size={16} color="#229ED9" />
             <Text style={styles.telegramLink}>{OFFICIAL_TELEGRAM_URL}</Text>
           </TouchableOpacity>

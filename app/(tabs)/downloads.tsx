@@ -19,6 +19,8 @@ import { Typography, Spacing } from '@/constants/Theme';
 import { INITIAL_SAMPLE_DOWNLOADS } from '@/constants/sampleData';
 import { DownloadItem } from '@/types';
 import { useLanguage } from '@/i18n/LanguageContext';
+import { Paths } from 'expo-file-system';
+import { storageService } from '@/services/storageService';
 
 export default function DownloadsScreen() {
   const router = useRouter();
@@ -32,6 +34,10 @@ export default function DownloadsScreen() {
     return item.type === filterType;
   });
 
+  const availableGb = Paths.availableDiskSpace
+    ? (Paths.availableDiskSpace / (1024 * 1024 * 1024)).toFixed(1)
+    : '24.5';
+
   const handleDelete = (id: string, title: string) => {
     Alert.alert(
       t('deleteFile'),
@@ -41,7 +47,12 @@ export default function DownloadsScreen() {
         {
           text: t('deleteFile'),
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
+            const item = downloads.find((d) => d.id === id);
+            if (item) {
+              const filename = `${item.lessonId}.${item.type === 'audio' ? 'mp3' : 'pdf'}`;
+              await storageService.removeDownloadedMedia(filename);
+            }
             setDownloads((prev) => prev.filter((d) => d.id !== id));
           },
         },
@@ -78,7 +89,7 @@ export default function DownloadsScreen() {
               <Ionicons name="hardware-chip-outline" size={18} color={Palette.forestGreen} />
               <Text style={styles.storageLabel}>{t('storageUsed')}: <Text style={styles.storageVal}>57.6 MB</Text></Text>
             </View>
-            <Text style={styles.storageFree}>{t('freeSpace')}: 24.5 GB</Text>
+            <Text style={styles.storageFree}>{t('freeSpace')}: {availableGb} GB</Text>
           </View>
           <View style={styles.storageBarBg}>
             <View style={styles.storageBarFill} />

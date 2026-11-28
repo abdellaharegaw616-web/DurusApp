@@ -35,7 +35,15 @@
           "resizeMode": "contain",
           "backgroundColor": "#14532D"
         }
-      ]
+      ],
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
+      "expo-sharing",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true
