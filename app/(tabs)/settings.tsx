@@ -1,25 +1,25 @@
-import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  SafeAreaView,
-  ScrollView,
-  TouchableOpacity,
-  Alert,
-} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
+import {
+  Alert,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/Button';
 import { Palette } from '@/constants/Colors';
-import { Typography, Spacing } from '@/constants/Theme';
-import { useLanguage } from '@/i18n/LanguageContext';
+import { Spacing, Typography } from '@/constants/Theme';
 import { useBookmarks } from '@/context/BookmarkContext';
+import { useLanguage } from '@/i18n/LanguageContext';
 import { SupportedLanguage } from '@/types';
-import { openOfficialTelegram, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
+import { OFFICIAL_TELEGRAM_URL, openOfficialTelegram } from '@/utils/openTelegram';
 
 type AudioQuality = 'high' | 'standard' | 'saver';
 
