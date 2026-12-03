@@ -19,13 +19,14 @@ import { SAMPLE_CATEGORIES } from '@/constants/sampleData';
 import { Spacing, Typography } from '@/constants/Theme';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { localMediaStorage } from '@/services/localMediaStorage';
-import { SupportedLanguage } from '@/types';
+import { Silsila, SupportedLanguage } from '@/types';
 import {
   CreateTelegramLessonInput,
   SavedTelegramLesson,
   TelegramLessonCategory,
   TelegramLessonResourceType,
 } from '@/types/telegramLesson';
+import { openOfficialTelegram } from '@/utils/openTelegram';
 import {
   isOfficialChannelTelegramUrl,
   validateDownloadMediaUrl,
@@ -35,6 +36,13 @@ import {
 interface TelegramLessonModalProps {
   visible: boolean;
   editingLesson: SavedTelegramLesson | null;
+  initialResourceType?: TelegramLessonResourceType;
+  initialSilsilaId?: string;
+  initialCategory?: TelegramLessonCategory;
+  initialTeacherName?: string;
+  initialPartNumber?: number;
+  existingSilsilas?: Silsila[];
+  existingTeachers?: string[];
   onClose: () => void;
   onSubmit: (
     payload: CreateTelegramLessonInput,
@@ -44,6 +52,13 @@ interface TelegramLessonModalProps {
 
 interface TelegramLessonFormBodyProps {
   editingLesson: SavedTelegramLesson | null;
+  initialResourceType?: TelegramLessonResourceType;
+  initialSilsilaId?: string;
+  initialCategory?: TelegramLessonCategory;
+  initialTeacherName?: string;
+  initialPartNumber?: number;
+  existingSilsilas: Silsila[];
+  existingTeachers: string[];
   onClose: () => void;
   onSubmit: (
     payload: CreateTelegramLessonInput,
@@ -53,6 +68,13 @@ interface TelegramLessonFormBodyProps {
 
 const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
   editingLesson,
+  initialResourceType,
+  initialSilsilaId,
+  initialCategory,
+  initialTeacherName,
+  initialPartNumber,
+  existingSilsilas,
+  existingTeachers,
   onClose,
   onSubmit,
 }) => {
@@ -60,19 +82,27 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
 
   const [telegramUrl, setTelegramUrl] = useState(editingLesson?.telegramUrl ?? '');
   const [title, setTitle] = useState(editingLesson?.title ?? '');
-  const [teacherName, setTeacherName] = useState(editingLesson?.teacherName ?? '');
+  const [teacherName, setTeacherName] = useState(
+    editingLesson?.teacherName ?? initialTeacherName ?? ''
+  );
   const [category, setCategory] = useState<TelegramLessonCategory>(
-    editingLesson?.category ?? 'aqeedah'
+    editingLesson?.category ?? initialCategory ?? 'aqeedah'
   );
   const [lessonLanguage, setLessonLanguage] = useState<SupportedLanguage>(
     editingLesson?.language ?? language
   );
   const [resourceType, setResourceType] = useState<TelegramLessonResourceType>(
-    editingLesson?.resourceType ?? 'telegram_post'
+    editingLesson?.resourceType ?? initialResourceType ?? 'telegram_post'
   );
-  const [silsilaId, setSilsilaId] = useState(editingLesson?.silsilaId ?? '');
+  const [silsilaId, setSilsilaId] = useState(
+    editingLesson?.silsilaId ?? initialSilsilaId ?? ''
+  );
   const [partNumberText, setPartNumberText] = useState(
-    editingLesson?.partNumber ? String(editingLesson.partNumber) : ''
+    editingLesson?.partNumber
+      ? String(editingLesson.partNumber)
+      : initialPartNumber
+      ? String(initialPartNumber)
+      : ''
   );
   const [description, setDescription] = useState(editingLesson?.description ?? '');
   const [mediaUrl, setMediaUrl] = useState(editingLesson?.mediaUrl ?? '');
@@ -249,6 +279,12 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          <TouchableOpacity onPress={openOfficialTelegram} style={styles.channelShortcutCard}>
+            <Ionicons name="paper-plane" size={16} color="#0284C7" />
+            <Text style={styles.channelShortcutText}>{t('openChannelShortcut')}</Text>
+            <Ionicons name="open-outline" size={15} color="#0284C7" />
+          </TouchableOpacity>
+
           {formError && (
             <View style={styles.errorBanner} accessibilityRole="alert">
               <Ionicons name="alert-circle" size={18} color="#DC2626" />
@@ -315,6 +351,29 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
               placeholderTextColor="#9CA3AF"
               accessibilityLabel={t('teacherOptionalLabel')}
             />
+            {existingTeachers.length > 0 && (
+              <View style={styles.quickChipWrap}>
+                {existingTeachers.map((name) => (
+                  <TouchableOpacity
+                    key={name}
+                    onPress={() => setTeacherName(name)}
+                    style={[
+                      styles.quickChip,
+                      teacherName === name && styles.quickChipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickChipText,
+                        teacherName === name && styles.quickChipTextActive,
+                      ]}
+                    >
+                      {name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
           </View>
 
           {/* Resource Type Selector */}
@@ -422,6 +481,49 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
           </View>
 
           {/* Optional Silsila & Part Number */}
+          {existingSilsilas.length > 0 && (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>{t('silsilasTab')}</Text>
+              <View style={styles.quickChipWrap}>
+                {existingSilsilas.map((s) => {
+                  const selected = silsilaId === s.id;
+                  const sTitle =
+                    language === 'ar'
+                      ? s.titleAr
+                      : language === 'am'
+                      ? s.titleAm
+                      : s.titleEn;
+                  return (
+                    <TouchableOpacity
+                      key={s.id}
+                      onPress={() => {
+                        if (selected) {
+                          setSilsilaId('');
+                        } else {
+                          setSilsilaId(s.id);
+                          if (!teacherName.trim() && s.teacherName) {
+                            setTeacherName(s.teacherName);
+                          }
+                          setCategory(s.categoryKey);
+                        }
+                      }}
+                      style={[styles.quickChip, selected && styles.quickChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.quickChipText,
+                          selected && styles.quickChipTextActive,
+                        ]}
+                      >
+                        {sTitle}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
           <View style={styles.rowTwoCol}>
             <View style={[styles.fieldGroup, styles.colWide]}>
               <Text style={styles.label}>{t('silsilasTab')} (Optional)</Text>
@@ -506,6 +608,13 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
 export const TelegramLessonModal: React.FC<TelegramLessonModalProps> = ({
   visible,
   editingLesson,
+  initialResourceType,
+  initialSilsilaId,
+  initialCategory,
+  initialTeacherName,
+  initialPartNumber,
+  existingSilsilas = [],
+  existingTeachers = [],
   onClose,
   onSubmit,
 }) => {
@@ -518,8 +627,18 @@ export const TelegramLessonModal: React.FC<TelegramLessonModalProps> = ({
     >
       {visible ? (
         <TelegramLessonFormBody
-          key={editingLesson?.id ?? 'new'}
+          key={
+            editingLesson?.id ??
+            `new_${initialSilsilaId ?? ''}_${initialResourceType ?? ''}_${initialPartNumber ?? ''}`
+          }
           editingLesson={editingLesson}
+          initialResourceType={initialResourceType}
+          initialSilsilaId={initialSilsilaId}
+          initialCategory={initialCategory}
+          initialTeacherName={initialTeacherName}
+          initialPartNumber={initialPartNumber}
+          existingSilsilas={existingSilsilas}
+          existingTeachers={existingTeachers}
           onClose={onClose}
           onSubmit={onSubmit}
         />
@@ -686,5 +805,49 @@ const styles = StyleSheet.create({
   },
   footerBtn: {
     flex: 1,
+  },
+  channelShortcutCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    marginBottom: Spacing.md,
+  },
+  channelShortcutText: {
+    flex: 1,
+    fontSize: Typography.fontSizes.xs + 1,
+    fontWeight: Typography.fontWeights.semibold,
+    color: '#0369A1',
+  },
+  quickChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: Spacing.xs + 2,
+  },
+  quickChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: Palette.lightGreen,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+  },
+  quickChipActive: {
+    backgroundColor: Palette.forestGreen,
+    borderColor: Palette.forestGreen,
+  },
+  quickChipText: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.forestGreen,
+    fontWeight: Typography.fontWeights.semibold,
+  },
+  quickChipTextActive: {
+    color: Palette.white,
   },
 });

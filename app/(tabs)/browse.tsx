@@ -14,19 +14,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/AppHeader';
 import { SearchInput } from '@/components/SearchInput';
+import { SilsilaModal } from '@/components/SilsilaModal';
 import { EmptyView } from '@/components/StateViews';
 import { TelegramBanner } from '@/components/TelegramBanner';
+import { TelegramLessonModal } from '@/components/TelegramLessonModal';
 import { Palette } from '@/constants/Colors';
 import { Spacing, Typography } from '@/constants/Theme';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { categoryService } from '@/services/categoryService';
 import { downloadQueueService } from '@/services/downloadQueueService';
 import { localManifestService } from '@/services/localManifestService';
+import { localMediaStorage } from '@/services/localMediaStorage';
 import { progressService } from '@/services/progressService';
 import { telegramLessonService } from '@/services/telegramLessonService';
 import { telegramMediaService } from '@/services/telegramMediaService';
 import { CategoryKey, Silsila } from '@/types';
-import { SavedTelegramLesson } from '@/types/telegramLesson';
+import {
+  CreateTelegramLessonInput,
+  SavedTelegramLesson,
+  TelegramLessonResourceType,
+} from '@/types/telegramLesson';
 import { openTelegramPost } from '@/utils/openTelegram';
 
 type BrowseTab = 'categories' | 'silsilas' | 'pdfs';
@@ -55,9 +62,15 @@ export default function BrowseScreen() {
   const { t, language } = useLanguage();
   const [activeTab, setActiveTab] = useState<BrowseTab>('categories');
   const [filterQuery, setFilterQuery] = useState('');
+  const [selectedTeacher, setSelectedTeacher] = useState<string>('all');
   const [telegramLessons, setTelegramLessons] = useState<SavedTelegramLesson[]>([]);
   const [manifestSilsilas, setManifestSilsilas] = useState<Silsila[]>([]);
   const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
+
+  const [lessonModalVisible, setLessonModalVisible] = useState(false);
+  const [modalInitialType, setModalInitialType] =
+    useState<TelegramLessonResourceType>('telegram_post');
+  const [silsilaModalVisible, setSilsilaModalVisible] = useState(false);
 
   const loadLocalCatalog = useCallback(async () => {
     const [lessons, silsilas, completed] = await Promise.all([
@@ -78,13 +91,32 @@ export default function BrowseScreen() {
     }, [loadLocalCatalog])
   );
 
+  const discoveredTeachers = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of telegramLessons) {
+      if (l.teacherName?.trim()) set.add(l.teacherName.trim());
+    }
+    for (const s of manifestSilsilas) {
+      if (s.teacherName?.trim()) set.add(s.teacherName.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [telegramLessons, manifestSilsilas]);
+
+  const teacherFilteredLessons = useMemo(() => {
+    if (selectedTeacher === 'all') return telegramLessons;
+    return telegramLessons.filter(
+      (l) => l.teacherName.trim() === selectedTeacher
+    );
+  }, [telegramLessons, selectedTeacher]);
+
   const allCategories = useMemo(
     () =>
       categoryService.getAllCategories().map((cat) => ({
         ...cat,
-        lessonCount: telegramLessons.filter((l) => l.category === cat.key).length,
+        lessonCount: teacherFilteredLessons.filter((l) => l.category === cat.key)
+          .length,
       })),
-    [telegramLessons]
+    [teacherFilteredLessons]
   );
 
   const filteredCategories = useMemo(() => {
@@ -112,6 +144,8 @@ export default function BrowseScreen() {
         id: string;
         title: string;
         teacherName: string;
+        totalExpected: number;
+        hasKitabPdf: boolean;
         lessons: SavedTelegramLesson[];
       }
     >();
@@ -123,6 +157,8 @@ export default function BrowseScreen() {
         id: s.id,
         title,
         teacherName: s.teacherName || '@Mehabetu_aselefyah',
+        totalExpected: s.totalLessons || 0,
+        hasKitabPdf: Boolean(s.kitabPdfRelativePath || s.kitabPdfUrl),
         lessons: [],
       });
     }
@@ -132,28 +168,37 @@ export default function BrowseScreen() {
       const existing = map.get(l.silsilaId);
       if (existing) {
         existing.lessons.push(l);
+        if (l.resourceType === 'pdf' || l.resourceType === 'book') {
+          existing.hasKitabPdf = true;
+        }
       } else {
         map.set(l.silsilaId, {
           id: l.silsilaId,
           title: l.silsilaId,
           teacherName: l.teacherName || '@Mehabetu_aselefyah',
+          totalExpected: 0,
+          hasKitabPdf: l.resourceType === 'pdf' || l.resourceType === 'book',
           lessons: [l],
         });
       }
     }
 
     const q = filterQuery.toLowerCase().trim();
-    return Array.from(map.values()).filter(
-      (s) =>
-        !q ||
+    return Array.from(map.values()).filter((s) => {
+      if (selectedTeacher !== 'all' && s.teacherName !== selectedTeacher) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         s.title.toLowerCase().includes(q) ||
         s.teacherName.toLowerCase().includes(q)
-    );
-  }, [manifestSilsilas, telegramLessons, filterQuery, language]);
+      );
+    });
+  }, [manifestSilsilas, telegramLessons, filterQuery, selectedTeacher, language]);
 
   const pdfLessons = useMemo(() => {
     const q = filterQuery.toLowerCase().trim();
-    return telegramLessons.filter((l) => {
+    return teacherFilteredLessons.filter((l) => {
       const isPdf = l.resourceType === 'pdf' || l.resourceType === 'book';
       if (!isPdf) return false;
       if (!q) return true;
@@ -163,15 +208,26 @@ export default function BrowseScreen() {
         l.description.toLowerCase().includes(q)
       );
     });
-  }, [telegramLessons, filterQuery]);
+  }, [teacherFilteredLessons, filterQuery]);
+
+  const handleSaveTelegramLesson = async (payload: CreateTelegramLessonInput) => {
+    const created = await telegramLessonService.saveLesson(payload);
+    const nextList = [created, ...telegramLessons];
+    await localManifestService.syncManifestWithSavedLessons(nextList);
+    await loadLocalCatalog();
+  };
 
   const handleOpenPdf = async (item: SavedTelegramLesson) => {
     if (item.downloadStatus !== 'downloaded') {
       Alert.alert(
         t('notDownloadedBadge'),
-        'This Kitab PDF is not downloaded locally yet. Download or import the PDF file first, or view the original Telegram post.',
+        'This Kitab PDF is not downloaded locally yet. Import the PDF file from your device or view the original Telegram post.',
         [
           { text: t('cancelBtn'), style: 'cancel' },
+          {
+            text: t('pickDeviceFileBtn'),
+            onPress: () => handleAttachLocalPdf(item),
+          },
           {
             text: t('viewOriginalTelegramPost'),
             onPress: () => openTelegramPost(item.telegramUrl),
@@ -188,9 +244,30 @@ export default function BrowseScreen() {
     }
   };
 
-  const handleDownloadPdf = async (item: SavedTelegramLesson) => {
+  const handleAttachLocalPdf = async (item: SavedTelegramLesson) => {
+    const kind = item.resourceType === 'book' ? 'book' : 'pdf';
+    const picked = await localMediaStorage.pickAndCopyAuthorizedFile(kind, item.id);
+    if (picked.canceled) return;
+    if (!picked.success || !picked.relativePath) {
+      Alert.alert(t('errorTitle'), picked.error || 'Could not import PDF file.');
+      return;
+    }
+    await telegramLessonService.updateDownloadState(item.id, {
+      downloadStatus: 'downloaded',
+      downloadProgress: 1,
+      localPdfRelativePath: picked.relativePath,
+      localFilename: picked.originalName || `${item.id}.pdf`,
+      fileSizeBytes: picked.sizeBytes,
+      downloadedAt: new Date().toISOString(),
+    });
+    const refreshed = await telegramLessonService.loadLessons();
+    await localManifestService.syncManifestWithSavedLessons(refreshed);
+    await loadLocalCatalog();
+  };
+
+  const handleDownloadOrImportPdf = async (item: SavedTelegramLesson) => {
     if (!item.mediaUrl) {
-      router.push('/telegram-lessons' as any);
+      await handleAttachLocalPdf(item);
       return;
     }
 
@@ -211,13 +288,22 @@ export default function BrowseScreen() {
     }
   };
 
+  const openContextualAddModal = () => {
+    if (activeTab === 'silsilas') {
+      setSilsilaModalVisible(true);
+      return;
+    }
+    setModalInitialType(activeTab === 'pdfs' ? 'pdf' : 'telegram_post');
+    setLessonModalVisible(true);
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       <View style={styles.container}>
-        <AppHeader onAddPress={() => router.push('/telegram-lessons' as any)} />
+        <AppHeader onAddPress={openContextualAddModal} />
 
-        {/* 3-Tab Segmented Switcher matching Screenshots 2 & 4 */}
+        {/* 3-Tab Segmented Switcher matching Screenshots 2, 4 & 5 */}
         <View style={styles.segmentContainer}>
           <TouchableOpacity
             style={[
@@ -272,7 +358,7 @@ export default function BrowseScreen() {
               ]}
               numberOfLines={1}
             >
-              {t('kitabPdfTab')} ({pdfLessons.length})
+              PDF ({pdfLessons.length})
             </Text>
           </TouchableOpacity>
         </View>
@@ -282,10 +368,62 @@ export default function BrowseScreen() {
           <SearchInput
             value={filterQuery}
             onChangeText={setFilterQuery}
-            placeholder={t('searchPlaceholder')}
+            placeholder={
+              activeTab === 'pdfs' ? t('kitabPdfTab') + '...' : t('searchPlaceholder')
+            }
             onClear={() => setFilterQuery('')}
           />
         </View>
+
+        {/* Discovered Ustaz Filter Strip (@Mehabetu_aselefyah only) */}
+        {discoveredTeachers.length > 0 && (
+          <View style={styles.ustazStripWrap}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.ustazStripContent}
+            >
+              <TouchableOpacity
+                onPress={() => setSelectedTeacher('all')}
+                style={[
+                  styles.ustazChip,
+                  selectedTeacher === 'all' && styles.ustazChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.ustazChipText,
+                    selectedTeacher === 'all' && styles.ustazChipTextActive,
+                  ]}
+                >
+                  {t('allUstazChip')}
+                </Text>
+              </TouchableOpacity>
+
+              {discoveredTeachers.map((teacher) => {
+                const active = selectedTeacher === teacher;
+                return (
+                  <TouchableOpacity
+                    key={teacher}
+                    onPress={() => setSelectedTeacher(teacher)}
+                    style={[styles.ustazChip, active && styles.ustazChipActive]}
+                  >
+                    <Ionicons
+                      name="person-outline"
+                      size={12}
+                      color={active ? Palette.white : Palette.forestGreen}
+                    />
+                    <Text
+                      style={[styles.ustazChipText, active && styles.ustazChipTextActive]}
+                    >
+                      {teacher}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
           {activeTab === 'categories' ? (
@@ -294,7 +432,10 @@ export default function BrowseScreen() {
                 title={t('noLessonsFound')}
                 subtitle={t('tryAdjustingSearch')}
                 actionTitle={t('allCategories')}
-                onAction={() => setFilterQuery('')}
+                onAction={() => {
+                  setFilterQuery('');
+                  setSelectedTeacher('all');
+                }}
               />
             ) : (
               <View style={styles.gridWrap}>
@@ -327,6 +468,11 @@ export default function BrowseScreen() {
                       <Text style={styles.gridCardTitle} numberOfLines={2}>
                         {title}
                       </Text>
+                      {language !== 'en' && (
+                        <Text style={styles.gridCardSubTitle} numberOfLines={1}>
+                          ({cat.titleEn})
+                        </Text>
+                      )}
                       <Text style={styles.gridCardCount}>
                         {cat.lessonCount} {t('silsilaLessonsCount')}
                       </Text>
@@ -336,127 +482,224 @@ export default function BrowseScreen() {
               </View>
             )
           ) : activeTab === 'silsilas' ? (
-            seriesCards.length === 0 ? (
-              <EmptyView
-                icon="albums-outline"
-                title={t('silsilasTab')}
-                subtitle="Import lesson series from https://t.me/Mehabetu_aselefyah in Telegram Lessons to browse ordered silsilas here."
-                actionTitle={t('addTelegramLesson')}
-                onAction={() => router.push('/telegram-lessons' as any)}
-              />
-            ) : (
-              seriesCards.map((series) => {
-                const done = series.lessons.filter((l) => completedIds.has(l.id)).length;
-                return (
-                  <TouchableOpacity
-                    key={series.id}
-                    activeOpacity={0.85}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/silsila/[id]',
-                        params: { id: encodeURIComponent(series.id) },
-                      })
-                    }
-                    style={styles.silsilaCard}
-                  >
-                    <View style={styles.silsilaIcon}>
-                      <Ionicons name="book" size={24} color={Palette.gold} />
-                    </View>
-                    <View style={styles.silsilaMeta}>
-                      <Text style={styles.silsilaTitle}>{series.title}</Text>
-                      <Text style={styles.silsilaTeacher}>{series.teacherName}</Text>
-                      <Text style={styles.silsilaCount}>
-                        {done} / {series.lessons.length} {t('silsilaLessonsCount')}
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={Palette.forestGreen} />
-                  </TouchableOpacity>
-                );
-              })
-            )
-          ) : pdfLessons.length === 0 ? (
-            <EmptyView
-              icon="document-text-outline"
-              title={t('pdfEmptyTitle')}
-              subtitle={t('pdfEmptySub')}
-              actionTitle={t('addTelegramLesson')}
-              onAction={() => router.push('/telegram-lessons' as any)}
-            />
-          ) : (
-            pdfLessons.map((item) => {
-              const isDownloaded = item.downloadStatus === 'downloaded';
-              return (
-                <View key={item.id} style={styles.pdfCard}>
-                  <View style={styles.pdfTopRow}>
-                    <View style={styles.pdfIconBox}>
-                      <Ionicons name="document-text" size={24} color="#DC2626" />
-                    </View>
-                    <View style={styles.pdfMeta}>
-                      <Text style={styles.pdfTitle}>{item.title}</Text>
-                      {Boolean(item.teacherName) && (
-                        <Text style={styles.pdfTeacher}>{item.teacherName}</Text>
-                      )}
-                      <Text style={styles.pdfSub}>
-                        {isDownloaded
-                          ? `${t('downloadedBadge')}${
-                              item.fileSizeBytes
-                                ? ` • ${formatBytes(item.fileSizeBytes)}`
-                                : ''
-                            }`
-                          : t('notDownloadedBadge')}{' '}
-                        • {item.savedAt.split('T')[0]}
-                      </Text>
-                    </View>
-                  </View>
+            <>
+              <View style={styles.tabActionBar}>
+                <Text style={styles.tabSectionLabel}>
+                  {t('silsilasTab')} ({seriesCards.length})
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setSilsilaModalVisible(true)}
+                  style={styles.tabActionPill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.tabActionPillText}>{t('newSeriesBtn')}</Text>
+                </TouchableOpacity>
+              </View>
 
-                  <View style={styles.pdfActionsRow}>
+              {seriesCards.length === 0 ? (
+                <EmptyView
+                  icon="albums-outline"
+                  title={t('silsilasTab')}
+                  subtitle="Create a series (Silsila) sourced from https://t.me/Mehabetu_aselefyah to group ordered audio parts and a Kitab PDF."
+                  actionTitle={t('newSeriesBtn')}
+                  onAction={() => setSilsilaModalVisible(true)}
+                />
+              ) : (
+                seriesCards.map((series) => {
+                  const done = series.lessons.filter((l) => completedIds.has(l.id)).length;
+                  const total = Math.max(series.lessons.length, series.totalExpected);
+                  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+                  return (
                     <TouchableOpacity
-                      onPress={() => handleOpenPdf(item)}
-                      style={[
-                        styles.pdfOpenBtn,
-                        !isDownloaded && styles.pdfOpenBtnDisabled,
-                      ]}
+                      key={series.id}
+                      activeOpacity={0.85}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/silsila/[id]',
+                          params: { id: encodeURIComponent(series.id) },
+                        })
+                      }
+                      style={styles.silsilaCard}
                     >
-                      <Ionicons name="open-outline" size={16} color={Palette.white} />
-                      <Text style={styles.pdfOpenBtnText}>
-                        {isDownloaded ? t('openOfflinePdfBtn') : t('notDownloadedBadge')}
-                      </Text>
+                      <View style={styles.silsilaIcon}>
+                        <Ionicons name="book" size={24} color={Palette.gold} />
+                      </View>
+                      <View style={styles.silsilaMeta}>
+                        <Text style={styles.silsilaTitle} numberOfLines={2}>
+                          {series.title}
+                        </Text>
+                        <Text style={styles.silsilaTeacher} numberOfLines={1}>
+                          {series.teacherName}
+                        </Text>
+                        <View style={styles.silsilaFooterRow}>
+                          <Text style={styles.silsilaCount}>
+                            {done} / {total} {t('silsilaLessonsCount')}
+                          </Text>
+                          {series.hasKitabPdf && (
+                            <View style={styles.kitabMiniPill}>
+                              <Text style={styles.kitabMiniPillText}>{t('kitabPdfBtn')}</Text>
+                            </View>
+                          )}
+                        </View>
+                        <View style={styles.seriesProgressTrack}>
+                          <View style={[styles.seriesProgressFill, { width: `${pct}%` }]} />
+                        </View>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={Palette.forestGreen} />
                     </TouchableOpacity>
+                  );
+                })
+              )}
+            </>
+          ) : (
+            <>
+              <View style={styles.tabActionBar}>
+                <Text style={styles.tabSectionLabel}>
+                  {t('kitabPdfTab')} ({pdfLessons.length})
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setModalInitialType('pdf');
+                    setLessonModalVisible(true);
+                  }}
+                  style={styles.tabActionPill}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.tabActionPillText}>+ {t('resourcePdf')}</Text>
+                </TouchableOpacity>
+              </View>
 
-                    {!isDownloaded && (
+              {pdfLessons.length === 0 ? (
+                <EmptyView
+                  icon="document-text-outline"
+                  title={t('pdfEmptyTitle')}
+                  subtitle={t('pdfEmptySub')}
+                  actionTitle={`+ ${t('resourcePdf')}`}
+                  onAction={() => {
+                    setModalInitialType('pdf');
+                    setLessonModalVisible(true);
+                  }}
+                />
+              ) : (
+                pdfLessons.map((item) => {
+                  const isDownloaded = item.downloadStatus === 'downloaded';
+                  return (
+                    <View key={item.id} style={styles.pdfCard}>
+                      <View style={styles.pdfTopRow}>
+                        <View style={styles.pdfIconBox}>
+                          <Ionicons name="document-text" size={24} color="#DC2626" />
+                        </View>
+                        <View style={styles.pdfMeta}>
+                          <Text style={styles.pdfTitle} numberOfLines={2}>
+                            {item.title}
+                          </Text>
+                          {Boolean(item.description?.trim()) && (
+                            <Text style={styles.pdfDesc} numberOfLines={2}>
+                              {item.description}
+                            </Text>
+                          )}
+                          <Text style={styles.pdfSub}>
+                            {isDownloaded
+                              ? `${
+                                  item.fileSizeBytes
+                                    ? `${formatBytes(item.fileSizeBytes)} • `
+                                    : ''
+                                }${t('downloadedBadge')}`
+                              : t('notDownloadedBadge')}{' '}
+                            • {item.savedAt.split('T')[0]}
+                            {item.teacherName ? ` • ${item.teacherName}` : ''}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.pdfActionsRow}>
+                        <TouchableOpacity
+                          onPress={() => handleOpenPdf(item)}
+                          style={[
+                            styles.pdfOpenBtn,
+                            !isDownloaded && styles.pdfOpenBtnDisabled,
+                          ]}
+                        >
+                          <Ionicons name="open-outline" size={16} color={Palette.white} />
+                          <Text style={styles.pdfOpenBtnText}>
+                            {t('openPdfBtn')}
+                          </Text>
+                        </TouchableOpacity>
+
+                        {isDownloaded ? (
+                          <View style={styles.pdfDownloadedPill}>
+                            <Ionicons
+                              name="checkmark-circle"
+                              size={16}
+                              color={Palette.forestGreen}
+                            />
+                            <Text style={styles.pdfDownloadBtnText}>
+                              {t('downloadedBadge')}
+                            </Text>
+                          </View>
+                        ) : (
+                          <TouchableOpacity
+                            onPress={() => handleDownloadOrImportPdf(item)}
+                            style={styles.pdfDownloadBtn}
+                          >
+                            <Ionicons
+                              name={
+                                item.mediaUrl
+                                  ? 'cloud-download-outline'
+                                  : 'folder-open-outline'
+                              }
+                              size={16}
+                              color={Palette.forestGreen}
+                            />
+                            <Text style={styles.pdfDownloadBtnText}>
+                              {item.mediaUrl
+                                ? t('downloadOfflineBtn')
+                                : t('pickDeviceFileBtn')}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
                       <TouchableOpacity
-                        onPress={() => handleDownloadPdf(item)}
-                        style={styles.pdfDownloadBtn}
+                        onPress={() => openTelegramPost(item.telegramUrl)}
+                        style={styles.telegramPostLink}
                       >
-                        <Ionicons
-                          name="cloud-download-outline"
-                          size={16}
-                          color={Palette.forestGreen}
-                        />
-                        <Text style={styles.pdfDownloadBtnText}>
-                          {item.mediaUrl ? t('downloadOfflineBtn') : t('pickDeviceFileBtn')}
+                        <Ionicons name="paper-plane-outline" size={14} color="#0369A1" />
+                        <Text style={styles.telegramPostLinkText}>
+                          {t('viewOriginalTelegramPost')}
                         </Text>
                       </TouchableOpacity>
-                    )}
-                  </View>
-
-                  <TouchableOpacity
-                    onPress={() => openTelegramPost(item.telegramUrl)}
-                    style={styles.telegramPostLink}
-                  >
-                    <Ionicons name="paper-plane-outline" size={14} color="#0369A1" />
-                    <Text style={styles.telegramPostLinkText}>
-                      {t('viewOriginalTelegramPost')}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              );
-            })
+                    </View>
+                  );
+                })
+              )}
+            </>
           )}
 
           <TelegramBanner compact={true} />
         </ScrollView>
       </View>
+
+      <TelegramLessonModal
+        visible={lessonModalVisible}
+        editingLesson={null}
+        initialResourceType={modalInitialType}
+        existingSilsilas={manifestSilsilas}
+        existingTeachers={discoveredTeachers}
+        onClose={() => setLessonModalVisible(false)}
+        onSubmit={handleSaveTelegramLesson}
+      />
+
+      <SilsilaModal
+        visible={silsilaModalVisible}
+        existingTeachers={discoveredTeachers}
+        onClose={() => setSilsilaModalVisible(false)}
+        onSaved={() => {
+          loadLocalCatalog();
+          setActiveTab('silsilas');
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -500,11 +743,64 @@ const styles = StyleSheet.create({
   },
   searchWrap: {
     paddingHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  ustazStripWrap: {
+    marginBottom: Spacing.sm,
+  },
+  ustazStripContent: {
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.xs + 2,
+  },
+  ustazChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  ustazChipActive: {
+    backgroundColor: Palette.forestGreen,
+    borderColor: Palette.forestGreen,
+  },
+  ustazChipText: {
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: Typography.fontWeights.semibold,
+    color: Palette.darkText,
+  },
+  ustazChipTextActive: {
+    color: Palette.white,
   },
   listContent: {
     paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.xs,
     paddingBottom: Spacing.xxxl + 40,
+  },
+  tabActionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  tabSectionLabel: {
+    fontSize: Typography.fontSizes.base,
+    fontWeight: Typography.fontWeights.bold,
+    color: Palette.darkText,
+  },
+  tabActionPill: {
+    backgroundColor: Palette.forestGreen,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 7,
+    borderRadius: 18,
+  },
+  tabActionPillText: {
+    color: Palette.white,
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: Typography.fontWeights.bold,
   },
   gridWrap: {
     flexDirection: 'row',
@@ -535,6 +831,12 @@ const styles = StyleSheet.create({
     color: Palette.darkText,
     lineHeight: 20,
   },
+  gridCardSubTitle: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.forestGreen,
+    fontWeight: Typography.fontWeights.semibold,
+    marginTop: 2,
+  },
   gridCardCount: {
     fontSize: Typography.fontSizes.xs,
     color: Palette.mutedText,
@@ -552,11 +854,11 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   silsilaIcon: {
-    width: 48,
-    height: 48,
+    width: 52,
+    height: 58,
     borderRadius: 12,
     backgroundColor: Palette.forestGreen,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Palette.gold,
     alignItems: 'center',
     justifyContent: 'center',
@@ -575,10 +877,38 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.semibold,
     marginTop: 2,
   },
+  silsilaFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
   silsilaCount: {
     fontSize: Typography.fontSizes.xs,
     color: Palette.mutedText,
-    marginTop: 3,
+  },
+  kitabMiniPill: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  kitabMiniPillText: {
+    fontSize: 10,
+    fontWeight: Typography.fontWeights.bold,
+    color: '#92400E',
+  },
+  seriesProgressTrack: {
+    width: '100%',
+    height: 4,
+    backgroundColor: '#E5E7EB',
+    borderRadius: 2,
+    marginTop: 6,
+    overflow: 'hidden',
+  },
+  seriesProgressFill: {
+    height: '100%',
+    backgroundColor: Palette.forestGreen,
   },
   pdfCard: {
     backgroundColor: Palette.white,
@@ -609,15 +939,16 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.bold,
     color: Palette.darkText,
   },
-  pdfTeacher: {
-    fontSize: Typography.fontSizes.xs + 1,
-    color: Palette.forestGreen,
+  pdfDesc: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.mutedText,
     marginTop: 2,
+    lineHeight: 16,
   },
   pdfSub: {
     fontSize: Typography.fontSizes.xs,
     color: Palette.mutedText,
-    marginTop: 3,
+    marginTop: 4,
   },
   pdfActionsRow: {
     flexDirection: 'row',
@@ -625,7 +956,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.md,
   },
   pdfOpenBtn: {
-    flex: 1,
+    flex: 1.2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -650,9 +981,23 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: Palette.lightGreen,
     paddingVertical: 11,
+    paddingHorizontal: 8,
     borderRadius: Spacing.buttonRadius,
     borderWidth: 1,
     borderColor: '#C8E6C9',
+  },
+  pdfDownloadedPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#F0FDF4',
+    paddingVertical: 11,
+    paddingHorizontal: 8,
+    borderRadius: Spacing.buttonRadius,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
   },
   pdfDownloadBtnText: {
     color: Palette.forestGreen,

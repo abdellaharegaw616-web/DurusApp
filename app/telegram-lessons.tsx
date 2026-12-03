@@ -30,6 +30,7 @@ import {
   telegramLessonService,
 } from '@/services/telegramLessonService';
 import { telegramMediaService } from '@/services/telegramMediaService';
+import { Silsila } from '@/types';
 import {
   CreateTelegramLessonInput,
   SavedTelegramLesson,
@@ -68,6 +69,7 @@ export default function TelegramLessonsScreen() {
   const { currentLesson, isPlaying, playLocalAudioLesson } = usePlayer();
 
   const [lessons, setLessons] = useState<SavedTelegramLesson[]>([]);
+  const [silsilas, setSilsilas] = useState<Silsila[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -85,10 +87,14 @@ export default function TelegramLessonsScreen() {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const reconciled = await telegramLessonService.reconcileMissingDownloads((lesson) =>
-        telegramMediaService.hasVerifiedLessonFile(lesson)
-      );
+      const [reconciled, loadedSilsilas] = await Promise.all([
+        telegramLessonService.reconcileMissingDownloads((lesson) =>
+          telegramMediaService.hasVerifiedLessonFile(lesson)
+        ),
+        localManifestService.getSilsilas(),
+      ]);
       setLessons(reconciled);
+      setSilsilas(loadedSilsilas);
       await localManifestService.syncManifestWithSavedLessons(reconciled);
     } catch (err: any) {
       setLoadError(err?.message || t('telegramLoadErrorSub'));
@@ -102,6 +108,17 @@ export default function TelegramLessonsScreen() {
       loadLessons();
     }, [loadLessons])
   );
+
+  const discoveredTeachers = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of lessons) {
+      if (l.teacherName?.trim()) set.add(l.teacherName.trim());
+    }
+    for (const s of silsilas) {
+      if (s.teacherName?.trim()) set.add(s.teacherName.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [lessons, silsilas]);
 
   const filteredLessons = useMemo(
     () =>
@@ -709,6 +726,8 @@ export default function TelegramLessonsScreen() {
         <TelegramLessonModal
           visible={modalVisible}
           editingLesson={editingLesson}
+          existingSilsilas={silsilas}
+          existingTeachers={discoveredTeachers}
           onClose={() => setModalVisible(false)}
           onSubmit={handleSaveSubmit}
         />

@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Button } from '@/components/Button';
 import { EmptyView, LoadingView } from '@/components/StateViews';
+import { TelegramLessonModal } from '@/components/TelegramLessonModal';
 import { Palette } from '@/constants/Colors';
 import { Spacing, Typography } from '@/constants/Theme';
 import { usePlayer } from '@/context/PlayerContext';
@@ -25,7 +26,7 @@ import { progressService } from '@/services/progressService';
 import { telegramLessonService } from '@/services/telegramLessonService';
 import { telegramMediaService } from '@/services/telegramMediaService';
 import { Silsila } from '@/types';
-import { SavedTelegramLesson } from '@/types/telegramLesson';
+import { CreateTelegramLessonInput, SavedTelegramLesson } from '@/types/telegramLesson';
 import { OFFICIAL_TELEGRAM_URL, openTelegramPost } from '@/utils/openTelegram';
 
 function formatBytes(bytes?: number): string {
@@ -40,18 +41,23 @@ export default function SilsilaDetailScreen() {
   const { t, language } = useLanguage();
   const { playLocalAudioLesson } = usePlayer();
 
+  const targetId = decodeURIComponent(id || '');
+
   const [silsilaMeta, setSilsilaMeta] = useState<Silsila | null>(null);
+  const [allSilsilas, setAllSilsilas] = useState<Silsila[]>([]);
   const [lessons, setLessons] = useState<SavedTelegramLesson[]>([]);
+  const [allTeachers, setAllTeachers] = useState<string[]>([]);
   const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
   const [sortAsc, setSortAsc] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [addPartModalVisible, setAddPartModalVisible] = useState<boolean>(false);
 
   const loadSilsila = useCallback(async () => {
     setIsLoading(true);
     try {
-      const targetId = decodeURIComponent(id || '');
-      const [meta, allLessons, completed] = await Promise.all([
+      const [meta, silsilas, allLessons, completed] = await Promise.all([
         localManifestService.getSilsilaById(targetId),
+        localManifestService.getSilsilas(),
         telegramLessonService.reconcileMissingDownloads((l) =>
           telegramMediaService.hasVerifiedLessonFile(l)
         ),
@@ -59,12 +65,22 @@ export default function SilsilaDetailScreen() {
       ]);
 
       setSilsilaMeta(meta);
+      setAllSilsilas(silsilas);
       setLessons(allLessons.filter((l) => l.silsilaId === targetId));
       setCompletedIds(new Set(completed));
+
+      const teacherSet = new Set<string>();
+      for (const l of allLessons) {
+        if (l.teacherName?.trim()) teacherSet.add(l.teacherName.trim());
+      }
+      for (const s of silsilas) {
+        if (s.teacherName?.trim()) teacherSet.add(s.teacherName.trim());
+      }
+      setAllTeachers(Array.from(teacherSet));
     } finally {
       setIsLoading(false);
     }
-  }, [id]);
+  }, [targetId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -91,7 +107,7 @@ export default function SilsilaDetailScreen() {
       : language === 'am'
       ? silsilaMeta.titleAm
       : silsilaMeta.titleEn
-    : decodeURIComponent(id || '');
+    : targetId;
 
   const teacherName =
     silsilaMeta?.teacherName ||
@@ -131,6 +147,34 @@ export default function SilsilaDetailScreen() {
     await openTelegramPost(lesson.telegramUrl);
   };
 
+  const handleImportPartFile = async (lesson: SavedTelegramLesson) => {
+    const kind =
+      lesson.resourceType === 'audio'
+        ? 'audio'
+        : lesson.resourceType === 'book'
+        ? 'book'
+        : 'pdf';
+    const picked = await localMediaStorage.pickAndCopyAuthorizedFile(kind, lesson.id);
+    if (picked.canceled) return;
+    if (!picked.success || !picked.relativePath) {
+      Alert.alert(t('errorTitle'), picked.error || 'Could not import file.');
+      return;
+    }
+
+    await telegramLessonService.updateDownloadState(lesson.id, {
+      downloadStatus: 'downloaded',
+      downloadProgress: 1,
+      localAudioRelativePath: kind === 'audio' ? picked.relativePath : undefined,
+      localPdfRelativePath: kind !== 'audio' ? picked.relativePath : undefined,
+      localFilename: picked.originalName || `${lesson.id}`,
+      fileSizeBytes: picked.sizeBytes,
+      downloadedAt: new Date().toISOString(),
+    });
+    const allSaved = await telegramLessonService.loadLessons();
+    await localManifestService.syncManifestWithSavedLessons(allSaved);
+    await loadSilsila();
+  };
+
   const handleDownloadAll = async () => {
     const downloadable = lessons.filter(
       (l) => l.downloadStatus !== 'downloaded' && Boolean(l.mediaUrl)
@@ -138,7 +182,14 @@ export default function SilsilaDetailScreen() {
     if (downloadable.length === 0) {
       Alert.alert(
         t('silsilasTab'),
-        'No pending items with direct HTTPS download URLs in this series. Open Telegram Lessons to import local device files or attach direct links.'
+        'No pending parts have direct HTTPS download URLs yet. Tap "+ Add Lesson" to add a part from @Mehabetu_aselefyah or import local audio/PDF files from your phone.',
+        [
+          { text: t('cancelBtn'), style: 'cancel' },
+          {
+            text: t('addLessonPartBtn'),
+            onPress: () => setAddPartModalVisible(true),
+          },
+        ]
       );
       return;
     }
@@ -161,6 +212,39 @@ export default function SilsilaDetailScreen() {
     Alert.alert(t('queueTitle'), `Queued ${queued} item(s) for offline download.`);
   };
 
+  const handleAttachSeriesKitabPdf = async () => {
+    const picked = await localMediaStorage.pickAndCopyAuthorizedFile(
+      'book',
+      `${targetId}_kitab`
+    );
+    if (picked.canceled) return;
+    if (!picked.success || !picked.relativePath) {
+      Alert.alert(t('errorTitle'), picked.error || 'Could not import Kitab PDF.');
+      return;
+    }
+
+    const updatedSilsila: Silsila = silsilaMeta
+      ? { ...silsilaMeta, kitabPdfRelativePath: picked.relativePath }
+      : {
+          id: targetId,
+          titleEn: silsilaTitle,
+          titleAr: silsilaTitle,
+          titleAm: silsilaTitle,
+          teacherName: teacherName === '@Mehabetu_aselefyah' ? '' : teacherName,
+          categoryKey: lessons[0]?.category === 'other' || !lessons[0]?.category ? 'aqeedah' : (lessons[0].category as any),
+          descriptionEn: '',
+          descriptionAr: '',
+          descriptionAm: '',
+          telegramPostUrl: lessons[0]?.telegramUrl || OFFICIAL_TELEGRAM_URL,
+          kitabPdfRelativePath: picked.relativePath,
+          totalLessons: lessons.length,
+          createdAt: new Date().toISOString(),
+        };
+
+    await localManifestService.upsertSilsila(updatedSilsila);
+    await loadSilsila();
+  };
+
   const handleOpenKitabPdf = async () => {
     if (silsilaMeta?.kitabPdfRelativePath) {
       const res = await localMediaStorage.openLocalPdf(
@@ -175,10 +259,46 @@ export default function SilsilaDetailScreen() {
       if (!res.success) Alert.alert(t('errorTitle'), res.error || 'PDF not available.');
       return;
     }
+
     Alert.alert(
       t('notDownloadedBadge'),
-      'No local Kitab PDF is attached to this series yet.'
+      'No local Kitab PDF is attached to this series yet.',
+      [
+        { text: t('cancelBtn'), style: 'cancel' },
+        {
+          text: t('attachKitabPdfBtn'),
+          onPress: handleAttachSeriesKitabPdf,
+        },
+      ]
     );
+  };
+
+  const handleSavePart = async (payload: CreateTelegramLessonInput) => {
+    const created = await telegramLessonService.saveLesson(payload);
+    const allSaved = await telegramLessonService.loadLessons();
+    await localManifestService.syncManifestWithSavedLessons(allSaved);
+    if (!silsilaMeta && payload.silsilaId) {
+      await localManifestService.upsertSilsila({
+        id: payload.silsilaId,
+        titleEn: payload.silsilaId,
+        titleAr: payload.silsilaId,
+        titleAm: payload.silsilaId,
+        teacherName: payload.teacherName || '',
+        categoryKey:
+          payload.category && payload.category !== 'other'
+            ? (payload.category as any)
+            : 'aqeedah',
+        descriptionEn: '',
+        descriptionAr: '',
+        descriptionAm: '',
+        telegramPostUrl: payload.telegramUrl,
+        totalLessons: allSaved.filter((l) => l.silsilaId === payload.silsilaId).length,
+        createdAt: new Date().toISOString(),
+      });
+    }
+    if (created) {
+      await loadSilsila();
+    }
   };
 
   return (
@@ -194,6 +314,13 @@ export default function SilsilaDetailScreen() {
           <Ionicons name="arrow-back" size={22} color={Palette.forestGreen} />
         </TouchableOpacity>
         <Text style={styles.navTitle}>{t('silsilasTab')}</Text>
+        <TouchableOpacity
+          onPress={() => setAddPartModalVisible(true)}
+          style={styles.addPartPill}
+          accessibilityRole="button"
+        >
+          <Text style={styles.addPartPillText}>{t('addLessonPartBtn')}</Text>
+        </TouchableOpacity>
       </View>
 
       {isLoading ? (
@@ -272,7 +399,7 @@ export default function SilsilaDetailScreen() {
                 color={Palette.forestGreen}
               />
               <Text style={styles.sortPillText}>
-                {sortAsc ? t('sortOrderAsc') : t('sortNewest')}
+                {sortAsc ? t('sortOneToEnd') : t('sortNewest')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -281,9 +408,9 @@ export default function SilsilaDetailScreen() {
             <EmptyView
               icon="albums-outline"
               title={t('noLessonsFound')}
-              subtitle="Import lessons for this series in Telegram Lessons."
-              actionTitle={t('addTelegramLesson')}
-              onAction={() => router.push('/telegram-lessons' as any)}
+              subtitle="Add audio parts or PDF notes from https://t.me/Mehabetu_aselefyah to build this series."
+              actionTitle={t('addLessonPartBtn')}
+              onAction={() => setAddPartModalVisible(true)}
             />
           ) : (
             sortedLessons.map((lesson, idx) => {
@@ -309,14 +436,13 @@ export default function SilsilaDetailScreen() {
                       isCompleted && styles.indexCircleCompleted,
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.indexText,
-                        isCompleted && styles.indexTextCompleted,
-                      ]}
-                    >
-                      {lesson.partNumber ?? idx + 1}
-                    </Text>
+                    {isCompleted ? (
+                      <Ionicons name="checkmark" size={16} color={Palette.white} />
+                    ) : (
+                      <Text style={styles.indexText}>
+                        {lesson.partNumber ?? idx + 1}
+                      </Text>
+                    )}
                   </View>
 
                   <View style={styles.rowMeta}>
@@ -344,25 +470,48 @@ export default function SilsilaDetailScreen() {
                     </View>
                   </View>
 
-                  <View style={styles.rowActionIcon}>
-                    <Ionicons
-                      name={
-                        isDownloaded
-                          ? lesson.resourceType === 'audio'
-                            ? 'play-circle'
-                            : 'document-text'
-                          : 'open-outline'
-                      }
-                      size={22}
-                      color={Palette.forestGreen}
-                    />
-                  </View>
+                  {isDownloaded ? (
+                    <View style={styles.rowActionCircle}>
+                      <Ionicons
+                        name={lesson.resourceType === 'audio' ? 'play' : 'document-text'}
+                        size={18}
+                        color={Palette.forestGreen}
+                      />
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      onPress={() => handleImportPartFile(lesson)}
+                      style={styles.rowActionCircle}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('pickDeviceFileBtn')}
+                    >
+                      <Ionicons
+                        name="arrow-down-outline"
+                        size={18}
+                        color={Palette.forestGreen}
+                      />
+                    </TouchableOpacity>
+                  )}
                 </TouchableOpacity>
               );
             })
           )}
         </ScrollView>
       )}
+
+      <TelegramLessonModal
+        visible={addPartModalVisible}
+        editingLesson={null}
+        initialResourceType="audio"
+        initialSilsilaId={targetId}
+        initialCategory={(silsilaMeta?.categoryKey as any) || 'aqeedah'}
+        initialTeacherName={silsilaMeta?.teacherName}
+        initialPartNumber={sortedLessons.length + 1}
+        existingSilsilas={allSilsilas}
+        existingTeachers={allTeachers}
+        onClose={() => setAddPartModalVisible(false)}
+        onSubmit={handleSavePart}
+      />
     </SafeAreaView>
   );
 }
@@ -375,6 +524,7 @@ const styles = StyleSheet.create({
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.sm,
     gap: Spacing.sm,
@@ -390,9 +540,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   navTitle: {
+    flex: 1,
     fontSize: Typography.fontSizes.lg,
     fontWeight: Typography.fontWeights.bold,
     color: Palette.forestGreen,
+  },
+  addPartPill: {
+    backgroundColor: Palette.forestGreen,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: 18,
+  },
+  addPartPillText: {
+    color: Palette.white,
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: Typography.fontWeights.bold,
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
@@ -535,9 +697,6 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.bold,
     color: Palette.forestGreen,
   },
-  indexTextCompleted: {
-    color: Palette.white,
-  },
   rowMeta: {
     flex: 1,
   },
@@ -574,7 +733,14 @@ const styles = StyleSheet.create({
   statusMetaMuted: {
     color: Palette.mutedText,
   },
-  rowActionIcon: {
-    padding: 4,
+  rowActionCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Palette.lightGreen,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
