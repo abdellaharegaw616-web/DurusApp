@@ -31,6 +31,7 @@ import {
 interface SilsilaModalProps {
   visible: boolean;
   editingSilsila?: Silsila | null;
+  initialCategory?: CategoryKey;
   existingTeachers?: string[];
   onClose: () => void;
   onSaved: (silsila: Silsila) => void;
@@ -38,16 +39,17 @@ interface SilsilaModalProps {
 
 const SilsilaFormBody: React.FC<{
   editingSilsila?: Silsila | null;
+  initialCategory?: CategoryKey;
   existingTeachers: string[];
   onClose: () => void;
   onSaved: (silsila: Silsila) => void;
-}> = ({ editingSilsila, existingTeachers, onClose, onSaved }) => {
+}> = ({ editingSilsila, initialCategory, existingTeachers, onClose, onSaved }) => {
   const { t, language } = useLanguage();
 
   const [title, setTitle] = useState(editingSilsila?.titleEn ?? '');
   const [teacherName, setTeacherName] = useState(editingSilsila?.teacherName ?? '');
   const [categoryKey, setCategoryKey] = useState<CategoryKey>(
-    editingSilsila?.categoryKey ?? 'aqeedah'
+    editingSilsila?.categoryKey ?? initialCategory ?? 'aqeedah'
   );
   const [telegramPostUrl, setTelegramPostUrl] = useState(
     editingSilsila?.telegramPostUrl ?? OFFICIAL_TELEGRAM_URL
@@ -348,6 +350,7 @@ const SilsilaFormBody: React.FC<{
 export const SilsilaModal: React.FC<SilsilaModalProps> = ({
   visible,
   editingSilsila,
+  initialCategory,
   existingTeachers = [],
   onClose,
   onSaved,
@@ -360,8 +363,9 @@ export const SilsilaModal: React.FC<SilsilaModalProps> = ({
   >
     {visible ? (
       <SilsilaFormBody
-        key={editingSilsila?.id ?? 'new_silsila'}
+        key={editingSilsila?.id ?? `new_silsila_${initialCategory ?? ''}`}
         editingSilsila={editingSilsila}
+        initialCategory={initialCategory}
         existingTeachers={existingTeachers}
         onClose={onClose}
         onSaved={onSaved}

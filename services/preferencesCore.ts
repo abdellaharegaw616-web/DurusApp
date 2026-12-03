@@ -9,6 +9,7 @@ export interface UserPreferences {
   language: SupportedLanguage;
   theme: ThemePreference;
   audioQuality: AudioQualityPreference;
+  wifiOnly: boolean;
   warnLargeDownloads: boolean;
   largeDownloadThresholdMb: number;
 }
@@ -17,6 +18,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   language: 'en',
   theme: 'light',
   audioQuality: 'high',
+  wifiOnly: true,
   warnLargeDownloads: true,
   largeDownloadThresholdMb: 25,
 };
@@ -48,6 +50,10 @@ export function createPreferencesService(storage: PreferencesStorageAdapter) {
             parsed.audioQuality === 'high'
               ? parsed.audioQuality
               : DEFAULT_PREFERENCES.audioQuality,
+          wifiOnly:
+            typeof parsed.wifiOnly === 'boolean'
+              ? parsed.wifiOnly
+              : DEFAULT_PREFERENCES.wifiOnly,
           warnLargeDownloads:
             typeof parsed.warnLargeDownloads === 'boolean'
               ? parsed.warnLargeDownloads

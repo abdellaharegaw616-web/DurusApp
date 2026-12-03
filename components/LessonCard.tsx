@@ -25,6 +25,7 @@ export const LessonCard: React.FC<LessonCardProps> = ({
 
   const isCurrentPlaying = currentLesson?.id === lesson.id && isPlaying;
   const bookmarked = isBookmarked(lesson.id);
+  const isOfflineReady = Boolean(lesson.localAudioPath || lesson.localPdfPath);
 
   const title =
     language === 'ar'
@@ -42,6 +43,10 @@ export const LessonCard: React.FC<LessonCardProps> = ({
 
   const handlePlayToggle = (e: any) => {
     e.stopPropagation();
+    if (!lesson.localAudioPath) {
+      onPress();
+      return;
+    }
     if (currentLesson?.id === lesson.id) {
       togglePlayPause();
     } else {
@@ -70,8 +75,15 @@ export const LessonCard: React.FC<LessonCardProps> = ({
             size={28}
             color={Palette.gold}
           />
-          <View style={styles.sampleBadge}>
-            <Text style={styles.sampleBadgeText}>{t('sampleBadge')}</Text>
+          <View
+            style={[
+              styles.sampleBadge,
+              { backgroundColor: isOfflineReady ? '#16A34A' : '#0284C7' },
+            ]}
+          >
+            <Text style={styles.sampleBadgeText} numberOfLines={1}>
+              {isOfflineReady ? t('downloadedBadge') : t('linkTag')}
+            </Text>
           </View>
         </View>
 
@@ -138,10 +150,18 @@ export const LessonCard: React.FC<LessonCardProps> = ({
             onPress={handlePlayToggle}
             style={[styles.playButton, isCurrentPlaying && styles.playButtonActive]}
             accessibilityRole="button"
-            accessibilityLabel={isCurrentPlaying ? 'Pause lesson' : 'Play lesson'}
+            accessibilityLabel={isCurrentPlaying ? 'Pause lesson' : 'Open or play lesson'}
           >
             <Ionicons
-              name={isCurrentPlaying ? 'pause' : 'play'}
+              name={
+                isCurrentPlaying
+                  ? 'pause'
+                  : lesson.localAudioPath
+                  ? 'play'
+                  : lesson.localPdfPath
+                  ? 'document-text-outline'
+                  : 'open-outline'
+              }
               size={18}
               color={Palette.white}
             />

@@ -7,13 +7,18 @@ import localProgressCore from '../.tmp-test-build/services/localProgressCore.js'
 import preferencesCore from '../.tmp-test-build/services/preferencesCore.js';
 import telegramExportParser from '../.tmp-test-build/services/telegramExportParser.js';
 import telegramLessonCore from '../.tmp-test-build/services/telegramLessonCore.js';
+import telegramSyncCore from '../.tmp-test-build/services/telegramSyncCore.js';
 
 const {
   MAX_CONCURRENT_DOWNLOADS,
+  buildSafeMediaFilename,
+  canStartDownloadOnNetwork,
   checkStorageCapacity,
   findDuplicateDownload,
   isLargeDownloadSize,
+  sanitizeMediaExtension,
   selectNextQueuedJobs,
+  validateDownloadedFileIntegrity,
 } = downloadQueueCore;
 
 const {
@@ -27,6 +32,11 @@ const { createLocalProgressStore } = localProgressCore;
 const { createPreferencesService, DEFAULT_PREFERENCES } = preferencesCore;
 const { parseTelegramChannelExport } = telegramExportParser;
 const { createTelegramLessonService, filterTelegramLessons } = telegramLessonCore;
+const {
+  filterIncrementalOfficialPosts,
+  paginateSyncItems,
+  parseTelegramHtmlChannelStatus,
+} = telegramSyncCore;
 
 function createMemoryAdapter() {
   const store = new Map();
@@ -339,4 +349,150 @@ test('Telegram Desktop chat export parser extracts genuine @Mehabetu_aselefyah P
   assert.equal(parsed.lessons[1].category, 'tafsir');
   assert.equal(parsed.lessons[1].teacherName, 'Shaykh Channel Teacher');
 });
+
+test('Wi-Fi-only policy defaults to true, enforces offline/cellular pause, and allows Wi-Fi resume', async () => {
+  const adapter = createMemoryAdapter();
+  const prefs = createPreferencesService(adapter);
+  const initial = await prefs.getPreferences();
+  assert.equal(initial.wifiOnly, true);
+  assert.equal(DEFAULT_PREFERENCES.wifiOnly, true);
+
+  // Offline blocks download
+  const offlineGate = canStartDownloadOnNetwork({
+    isOnline: false,
+    isWifi: false,
+    wifiOnly: true,
+  });
+  assert.equal(offlineGate.allowed, false);
+  assert.equal(offlineGate.reason, 'offline');
+
+  // Cellular blocks when wifiOnly = true
+  const cellularGate = canStartDownloadOnNetwork({
+    isOnline: true,
+    isWifi: false,
+    wifiOnly: true,
+  });
+  assert.equal(cellularGate.allowed, false);
+  assert.equal(cellularGate.reason, 'wifi_required');
+
+  // Cellular allowed when user turns wifiOnly = false
+  const cellularAllowed = canStartDownloadOnNetwork({
+    isOnline: true,
+    isWifi: false,
+    wifiOnly: false,
+  });
+  assert.equal(cellularAllowed.allowed, true);
+
+  // Wi-Fi allowed when wifiOnly = true
+  const wifiAllowed = canStartDownloadOnNetwork({
+    isOnline: true,
+    isWifi: true,
+    wifiOnly: true,
+  });
+  assert.equal(wifiAllowed.allowed, true);
+});
+
+test('Remote filename sanitization and download file integrity verification reject unsafe or partial files', () => {
+  assert.equal(sanitizeMediaExtension('lesson.mp3?token=123', 'audio'), '.mp3');
+  assert.equal(sanitizeMediaExtension('../../evil.apk', 'audio'), '.mp3');
+  assert.equal(sanitizeMediaExtension('../../evil.exe', 'pdf'), '.pdf');
+  assert.equal(buildSafeMediaFilename('msg/101', 'bad..name.html', 'pdf'), 'msg_101.pdf');
+
+  // Empty file rejected
+  assert.equal(
+    validateDownloadedFileIntegrity({
+      exists: true,
+      sizeBytes: 0,
+      expectedMediaType: 'audio',
+      filename: 'msg_101.mp3',
+    }).valid,
+    false
+  );
+
+  // Partial truncated download rejected when expectedBytes is known
+  assert.equal(
+    validateDownloadedFileIntegrity({
+      exists: true,
+      sizeBytes: 512,
+      expectedBytes: 2048,
+      expectedMediaType: 'pdf',
+      filename: 'msg_102.pdf',
+    }).valid,
+    false
+  );
+
+  // Valid complete file passes
+  assert.equal(
+    validateDownloadedFileIntegrity({
+      exists: true,
+      sizeBytes: 2048,
+      expectedBytes: 2048,
+      expectedMediaType: 'pdf',
+      filename: 'msg_102.pdf',
+    }).valid,
+    true
+  );
+});
+
+test('Telegram sync incremental discovery rejects unauthorized channels, deduplicates, and preserves bookmarks/progress on restart', async () => {
+  const webPreviewBlocked = parseTelegramHtmlChannelStatus(
+    '<meta property="og:title" content="Test Channel"><div>No messages</div>',
+    200
+  );
+  assert.equal(webPreviewBlocked.widgetMessageCount, 0);
+  assert.equal(webPreviewBlocked.status, 'preview_unavailable');
+  assert.equal(parseTelegramHtmlChannelStatus('', 429).status, 'rate_limited');
+  assert.equal(parseTelegramHtmlChannelStatus('', 403).status, 'auth_required');
+
+  const existingUrls = new Set(['https://t.me/mehabetu_aselefyah/10']);
+  const diff = filterIncrementalOfficialPosts(
+    [
+      { telegramUrl: 'https://t.me/Mehabetu_aselefyah/10' },
+      { telegramUrl: 'https://t.me/OtherChannel/11' },
+      { telegramUrl: 'https://t.me/Mehabetu_aselefyah/12' },
+    ],
+    existingUrls,
+    10
+  );
+  assert.equal(diff.accepted.length, 1);
+  assert.equal(diff.duplicateCount, 1);
+  assert.equal(diff.rejectedCount, 1);
+  assert.equal(diff.highestMessageId, 12);
+
+  const page1 = paginateSyncItems([1, 2, 3, 4, 5], 1, 2);
+  assert.deepEqual(page1.items, [1, 2]);
+  assert.equal(page1.hasMore, true);
+  assert.equal(page1.totalPages, 3);
+
+  // Simulate app restart while preserving existing bookmarks and progress
+  const adapter = createMemoryAdapter();
+  const tgSvc = createTelegramLessonService(adapter, undefined, {
+    restrictToOfficialChannel: true,
+  });
+  const prog = createLocalProgressStore(adapter);
+
+  const saved = await tgSvc.saveLesson({
+    telegramUrl: 'https://t.me/Mehabetu_aselefyah/12',
+    title: 'Offline Book Lesson',
+    category: 'aqeedah',
+    resourceType: 'audio',
+  });
+  await prog.addBookmark(saved.id);
+  await prog.saveListeningProgress(saved.id, 90, 300, false);
+
+  // Simulate restart with fresh instances reading same persistent adapter
+  const tgSvcRestart = createTelegramLessonService(adapter, undefined, {
+    restrictToOfficialChannel: true,
+  });
+  const progRestart = createLocalProgressStore(adapter);
+  const reloadedLessons = await tgSvcRestart.loadLessons();
+  const reloadedBookmarks = await progRestart.getBookmarks();
+  const reloadedProgress = await progRestart.getListeningProgress(saved.id);
+
+  assert.equal(reloadedLessons.length, 1);
+  assert.equal(reloadedBookmarks.length, 1);
+  assert.equal(reloadedBookmarks[0].lessonId, saved.id);
+  assert.equal(reloadedProgress.positionSeconds, 90);
+});
+
 

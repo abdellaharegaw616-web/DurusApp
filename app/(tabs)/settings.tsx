@@ -331,6 +331,21 @@ export default function SettingsScreen() {
           <Text style={styles.sectionTitle}>{t('cacheSection')}</Text>
           <View style={styles.actionCard}>
             <TouchableOpacity
+              onPress={() => router.push('/telegram-sync' as any)}
+              style={styles.actionCardRow}
+              accessibilityRole="button"
+              accessibilityLabel={t('telegramSyncTitle')}
+            >
+              <View style={styles.actionIconTitle}>
+                <Ionicons name="sync-outline" size={20} color={Palette.forestGreen} />
+                <Text style={styles.actionCardText}>{t('telegramSyncTitle')}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Palette.mutedText} />
+            </TouchableOpacity>
+
+            <View style={styles.innerDivider} />
+
+            <TouchableOpacity
               onPress={() => router.push('/telegram-lessons' as any)}
               style={styles.actionCardRow}
               accessibilityRole="button"

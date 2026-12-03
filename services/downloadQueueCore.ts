@@ -10,13 +10,124 @@ export type QueueJobStatus =
   | 'interrupted'
   | 'cancelled';
 
+export type PauseReason = 'user' | 'wifi_required' | 'offline' | 'low_storage';
+
 export interface QueueableDownloadItem {
   id: string;
   itemId: string;
   filename: string;
   status: QueueJobStatus;
+  pausedReason?: PauseReason;
   totalBytes: number;
   downloadedBytes: number;
+}
+
+const ALLOWED_AUDIO_EXTENSIONS = new Set([
+  '.mp3',
+  '.m4a',
+  '.aac',
+  '.ogg',
+  '.opus',
+  '.wav',
+]);
+
+export function canStartDownloadOnNetwork(params: {
+  isOnline: boolean;
+  isWifi: boolean;
+  wifiOnly: boolean;
+}): { allowed: boolean; reason?: PauseReason; message?: string } {
+  if (!params.isOnline) {
+    return {
+      allowed: false,
+      reason: 'offline',
+      message: 'Paused: device is offline.',
+    };
+  }
+  if (params.wifiOnly && !params.isWifi) {
+    return {
+      allowed: false,
+      reason: 'wifi_required',
+      message: 'Waiting for Wi-Fi connection (Wi-Fi-only downloads enabled).',
+    };
+  }
+  return { allowed: true };
+}
+
+export function sanitizeMediaExtension(
+  rawFilenameOrUrl: string | undefined,
+  mediaType: 'audio' | 'pdf'
+): string {
+  if (mediaType === 'pdf') return '.pdf';
+  if (rawFilenameOrUrl) {
+    const clean = rawFilenameOrUrl.split('?')[0].split('#')[0];
+    const match = clean.match(/(\.[a-zA-Z0-9]{2,5})$/);
+    if (match) {
+      const ext = match[1].toLowerCase();
+      if (ALLOWED_AUDIO_EXTENSIONS.has(ext)) {
+        return ext;
+      }
+    }
+  }
+  return '.mp3';
+}
+
+export function buildSafeMediaFilename(
+  itemId: string,
+  rawFilenameOrUrl: string | undefined,
+  mediaType: 'audio' | 'pdf'
+): string {
+  const safeId =
+    itemId.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '') ||
+    `item_${Date.now()}`;
+  const ext = sanitizeMediaExtension(rawFilenameOrUrl, mediaType);
+  return `${safeId}${ext}`;
+}
+
+export function validateDownloadedFileIntegrity(params: {
+  exists: boolean;
+  sizeBytes?: number;
+  expectedBytes?: number;
+  expectedMediaType: 'audio' | 'pdf';
+  filename: string;
+}): { valid: boolean; reason?: string } {
+  if (!params.exists || !params.sizeBytes || params.sizeBytes <= 0) {
+    return {
+      valid: false,
+      reason: 'Verification failed: downloaded file is empty or unreadable.',
+    };
+  }
+
+  if (
+    params.expectedBytes &&
+    params.expectedBytes > 0 &&
+    params.sizeBytes < params.expectedBytes
+  ) {
+    return {
+      valid: false,
+      reason: `Verification failed: incomplete file (${params.sizeBytes} of ${params.expectedBytes} bytes).`,
+    };
+  }
+
+  const lower = params.filename.toLowerCase();
+  if (params.expectedMediaType === 'pdf' && !lower.endsWith('.pdf')) {
+    return {
+      valid: false,
+      reason: 'Verification failed: file extension does not match PDF.',
+    };
+  }
+  if (params.expectedMediaType === 'audio') {
+    const validExt = Array.from(ALLOWED_AUDIO_EXTENSIONS).some((ext) =>
+      lower.endsWith(ext)
+    );
+    if (!validExt) {
+      return {
+        valid: false,
+        reason: 'Verification failed: file extension does not match supported audio formats.',
+      };
+    }
+  }
+
+  return { valid: true };
 }
 
 export function isLargeDownloadSize(

@@ -119,11 +119,20 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Local-Only Telegram Source Indicator Badge */}
-        <View style={styles.envBanner}>
+        {/* Local-Only Telegram Source & Wi-Fi Sync Banner */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => router.push('/telegram-sync' as any)}
+          style={styles.envBanner}
+          accessibilityRole="button"
+          accessibilityLabel={t('telegramSyncTitle')}
+        >
           <View style={[styles.envDot, { backgroundColor: '#16A34A' }]} />
           <Text style={styles.envBannerText}>{t('localOnlyStatus')}</Text>
-        </View>
+          <Text style={{ fontSize: Typography.fontSizes.xs, fontWeight: '700', color: Palette.forestGreen }}>
+            {t('syncNowBtn')}
+          </Text>
+        </TouchableOpacity>
 
         {/* Local Storage Warning if Error */}
         {loadError && (

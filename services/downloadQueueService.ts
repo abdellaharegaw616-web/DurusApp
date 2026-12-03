@@ -2,14 +2,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DownloadTask, File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import {
+  buildSafeMediaFilename,
+  canStartDownloadOnNetwork,
   checkStorageCapacity,
   findDuplicateDownload,
   MAX_CONCURRENT_DOWNLOADS,
+  PauseReason,
   QueueJobStatus,
   selectNextQueuedJobs,
+  validateDownloadedFileIntegrity,
 } from './downloadQueueCore';
 import { localMediaStorage } from './localMediaStorage';
 import { DOWNLOAD_JOBS_KEY } from './localProgressCore';
+import { preferencesService } from './preferencesService';
 import { telegramLessonService } from './telegramLessonService';
 import { validateDownloadMediaUrl } from '@/utils/telegramUrl';
 
@@ -27,6 +32,7 @@ export interface DownloadJobRecord {
   totalBytes: number;
   downloadedBytes: number;
   status: QueueJobStatus;
+  pausedReason?: PauseReason;
   pauseStateJson?: string;
   errorMessage?: string;
   updatedAt: string;
@@ -36,6 +42,11 @@ const activeTasks = new Map<string, DownloadTask>();
 const listeners = new Set<(jobs: DownloadJobRecord[]) => void>();
 let jobsCache: DownloadJobRecord[] = [];
 let initialized = false;
+let currentNetworkState: { isOnline: boolean; isWifi: boolean } = {
+  isOnline: true,
+  isWifi: false,
+};
+let wifiOnlyPreference = true;
 
 async function persistJobs(jobs: DownloadJobRecord[]): Promise<void> {
   jobsCache = jobs;
@@ -50,6 +61,11 @@ async function persistJobs(jobs: DownloadJobRecord[]): Promise<void> {
 async function ensureInitialized(): Promise<DownloadJobRecord[]> {
   if (initialized) return jobsCache;
   initialized = true;
+  try {
+    const prefs = await preferencesService.getPreferences();
+    wifiOnlyPreference = prefs.wifiOnly;
+  } catch {}
+
   try {
     const raw = await AsyncStorage.getItem(DOWNLOAD_JOBS_KEY);
     if (!raw) {
@@ -68,6 +84,7 @@ async function ensureInitialized(): Promise<DownloadJobRecord[]> {
         return {
           ...job,
           status: 'interrupted' as const,
+          errorMessage: 'Download interrupted when app closed. Tap Resume or reconnect to Wi-Fi.',
           updatedAt: new Date().toISOString(),
         };
       }
@@ -123,6 +140,69 @@ export const downloadQueueService = {
     return [...jobsCache];
   },
 
+  getNetworkPolicyStatus() {
+    return {
+      ...currentNetworkState,
+      wifiOnly: wifiOnlyPreference,
+      gate: canStartDownloadOnNetwork({
+        ...currentNetworkState,
+        wifiOnly: wifiOnlyPreference,
+      }),
+    };
+  },
+
+  async setWifiOnly(enabled: boolean): Promise<void> {
+    wifiOnlyPreference = enabled;
+    await preferencesService.updatePreferences({ wifiOnly: enabled });
+    await this.handleNetworkStateChange(currentNetworkState);
+  },
+
+  async handleNetworkStateChange(state: {
+    isOnline: boolean;
+    isWifi: boolean;
+  }): Promise<void> {
+    currentNetworkState = state;
+    await ensureInitialized();
+
+    const gate = canStartDownloadOnNetwork({
+      ...currentNetworkState,
+      wifiOnly: wifiOnlyPreference,
+    });
+
+    if (!gate.allowed) {
+      const downloading = jobsCache.filter((j) => j.status === 'downloading');
+      for (const job of downloading) {
+        await this.pauseJob(job.id, gate.reason || 'wifi_required', gate.message);
+      }
+      return;
+    }
+
+    // Resume jobs that were paused due to offline / Wi-Fi-only constraints (not user-paused)
+    let resumedAny = false;
+    const nextJobs = jobsCache.map((job) => {
+      if (
+        (job.status === 'paused' &&
+          (job.pausedReason === 'wifi_required' || job.pausedReason === 'offline')) ||
+        (job.status === 'interrupted' && job.pauseStateJson)
+      ) {
+        resumedAny = true;
+        return {
+          ...job,
+          status: 'queued' as const,
+          pausedReason: undefined,
+          errorMessage: undefined,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      return job;
+    });
+
+    if (resumedAny) {
+      await persistJobs(nextJobs);
+    }
+    this.pumpQueue();
+  },
+
   getAvailableDiskSpaceBytes(): number | null {
     return localMediaStorage.getAvailableDiskSpaceBytes();
   },
@@ -151,11 +231,21 @@ export const downloadQueueService = {
       };
     }
 
-    const folder = input.mediaType === 'audio' ? 'audio' : input.itemType === 'book' ? 'books' : 'pdfs';
-    const relativePath = `media/${folder}/${input.filename}`;
+    const safeFilename = buildSafeMediaFilename(
+      input.itemId,
+      input.filename,
+      input.mediaType
+    );
+    const folder =
+      input.mediaType === 'audio'
+        ? 'audio'
+        : input.itemType === 'book'
+        ? 'books'
+        : 'pdfs';
+    const relativePath = `media/${folder}/${safeFilename}`;
 
     const jobs = await ensureInitialized();
-    const duplicate = findDuplicateDownload(jobs, input.itemId, input.filename);
+    const duplicate = findDuplicateDownload(jobs, input.itemId, safeFilename);
     if (duplicate) {
       if (duplicate.status === 'completed') {
         const verified = await localMediaStorage.verifyRelativeFile(duplicate.relativePath);
@@ -188,7 +278,7 @@ export const downloadQueueService = {
         mediaType: input.mediaType,
         sourceUrl: urlValidation.cleanUrl,
         relativePath,
-        filename: input.filename,
+        filename: safeFilename,
         totalBytes: existingOnDisk.sizeBytes || input.expectedBytes || 0,
         downloadedBytes: existingOnDisk.sizeBytes || input.expectedBytes || 0,
         status: 'completed',
@@ -206,6 +296,11 @@ export const downloadQueueService = {
       return { queued: false, error: capacity.reason };
     }
 
+    const gate = canStartDownloadOnNetwork({
+      ...currentNetworkState,
+      wifiOnly: wifiOnlyPreference,
+    });
+
     const job: DownloadJobRecord = {
       id: `job_${input.itemId}`,
       itemType: input.itemType,
@@ -216,27 +311,54 @@ export const downloadQueueService = {
       mediaType: input.mediaType,
       sourceUrl: urlValidation.cleanUrl,
       relativePath,
-      filename: input.filename,
+      filename: safeFilename,
       totalBytes: input.expectedBytes || 0,
       downloadedBytes: 0,
-      status: 'queued',
+      status: gate.allowed ? 'queued' : 'paused',
+      pausedReason: gate.allowed ? undefined : gate.reason,
+      errorMessage: gate.allowed ? undefined : gate.message,
       updatedAt: new Date().toISOString(),
     };
 
     await upsertJob(job);
-    this.pumpQueue();
+    if (gate.allowed) {
+      this.pumpQueue();
+    }
     return { queued: true, job };
   },
 
   pumpQueue(): void {
+    const gate = canStartDownloadOnNetwork({
+      ...currentNetworkState,
+      wifiOnly: wifiOnlyPreference,
+    });
+    if (!gate.allowed) {
+      return;
+    }
+
     const toStart = selectNextQueuedJobs(jobsCache, MAX_CONCURRENT_DOWNLOADS);
     for (const job of toStart) {
-      this._runJob(job).catch(() => {});
+      this._runJob(job, Boolean(job.pauseStateJson)).catch(() => {});
     }
   },
 
   async _runJob(job: DownloadJobRecord, resumeFromPause = false): Promise<void> {
     if (activeTasks.has(job.id)) return;
+
+    const gate = canStartDownloadOnNetwork({
+      ...currentNetworkState,
+      wifiOnly: wifiOnlyPreference,
+    });
+    if (!gate.allowed) {
+      await upsertJob({
+        ...job,
+        status: 'paused',
+        pausedReason: gate.reason || 'wifi_required',
+        errorMessage: gate.message,
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
 
     const destinationFile = localMediaStorage.resolveRelativeFile(job.relativePath);
     if (!destinationFile) {
@@ -249,7 +371,6 @@ export const downloadQueueService = {
       return;
     }
 
-    // Ensure parent directory exists
     const parent = destinationFile.parentDirectory;
     if (!parent.exists) {
       parent.create({ intermediates: true, idempotent: true });
@@ -258,6 +379,7 @@ export const downloadQueueService = {
     const runningJob: DownloadJobRecord = {
       ...job,
       status: 'downloading',
+      pausedReason: undefined,
       errorMessage: undefined,
       updatedAt: new Date().toISOString(),
     };
@@ -332,7 +454,7 @@ export const downloadQueueService = {
       await upsertJob({
         ...runningJob,
         status: 'failed',
-        errorMessage: err?.message || 'Download failed. Tap Retry to try again.',
+        errorMessage: err?.message || 'Download failed or link expired. Tap Retry to try again.',
         updatedAt: new Date().toISOString(),
       });
       this.pumpQueue();
@@ -351,7 +473,15 @@ export const downloadQueueService = {
       return;
     }
 
-    if (!result.exists || !result.size || result.size <= 0) {
+    const integrity = validateDownloadedFileIntegrity({
+      exists: result.exists,
+      sizeBytes: result.size ?? undefined,
+      expectedBytes: job.totalBytes > 0 ? job.totalBytes : undefined,
+      expectedMediaType: job.mediaType,
+      filename: job.filename,
+    });
+
+    if (!integrity.valid) {
       if (destinationFile.exists) {
         try {
           destinationFile.delete();
@@ -360,18 +490,21 @@ export const downloadQueueService = {
       await upsertJob({
         ...job,
         status: 'failed',
-        errorMessage: 'Verification failed: downloaded file is empty or unreadable.',
+        errorMessage: integrity.reason || 'File integrity verification failed.',
         updatedAt: new Date().toISOString(),
       });
       this.pumpQueue();
       return;
     }
 
+    const verifiedSize = result.size ?? job.totalBytes;
+
     await upsertJob({
       ...job,
-      totalBytes: result.size,
-      downloadedBytes: result.size,
+      totalBytes: verifiedSize,
+      downloadedBytes: verifiedSize,
       status: 'completed',
+      pausedReason: undefined,
       pauseStateJson: undefined,
       errorMessage: undefined,
       updatedAt: new Date().toISOString(),
@@ -383,7 +516,7 @@ export const downloadQueueService = {
       localAudioRelativePath: job.mediaType === 'audio' ? job.relativePath : undefined,
       localPdfRelativePath: job.mediaType === 'pdf' ? job.relativePath : undefined,
       localFilename: job.filename,
-      fileSizeBytes: result.size,
+      fileSizeBytes: verifiedSize,
       downloadError: undefined,
       downloadedAt: new Date().toISOString(),
     });
@@ -391,7 +524,11 @@ export const downloadQueueService = {
     this.pumpQueue();
   },
 
-  async pauseJob(jobId: string): Promise<void> {
+  async pauseJob(
+    jobId: string,
+    reason: PauseReason = 'user',
+    customMessage?: string
+  ): Promise<void> {
     const task = activeTasks.get(jobId);
     const job = jobsCache.find((j) => j.id === jobId);
     if (!job) return;
@@ -403,6 +540,8 @@ export const downloadQueueService = {
         await upsertJob({
           ...job,
           status: 'paused',
+          pausedReason: reason,
+          errorMessage: customMessage,
           pauseStateJson: JSON.stringify(savable),
           updatedAt: new Date().toISOString(),
         });
@@ -410,6 +549,8 @@ export const downloadQueueService = {
         await upsertJob({
           ...job,
           status: 'paused',
+          pausedReason: reason,
+          errorMessage: customMessage,
           updatedAt: new Date().toISOString(),
         });
       }
@@ -418,6 +559,8 @@ export const downloadQueueService = {
       await upsertJob({
         ...job,
         status: 'paused',
+        pausedReason: reason,
+        errorMessage: customMessage,
         updatedAt: new Date().toISOString(),
       });
     }
@@ -429,6 +572,21 @@ export const downloadQueueService = {
     const job = jobsCache.find((j) => j.id === jobId);
     if (!job) return;
 
+    const gate = canStartDownloadOnNetwork({
+      ...currentNetworkState,
+      wifiOnly: wifiOnlyPreference,
+    });
+    if (!gate.allowed) {
+      await upsertJob({
+        ...job,
+        status: 'paused',
+        pausedReason: gate.reason || 'wifi_required',
+        errorMessage: gate.message,
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
     if (job.status === 'paused' && job.pauseStateJson) {
       await this._runJob(job, true);
       return;
@@ -437,10 +595,22 @@ export const downloadQueueService = {
     await upsertJob({
       ...job,
       status: 'queued',
+      pausedReason: undefined,
       errorMessage: undefined,
       updatedAt: new Date().toISOString(),
     });
     this.pumpQueue();
+  },
+
+  async retryAllFailed(): Promise<number> {
+    await ensureInitialized();
+    const failed = jobsCache.filter(
+      (j) => j.status === 'failed' || j.status === 'interrupted'
+    );
+    for (const job of failed) {
+      await this.resumeOrRetryJob(job.id);
+    }
+    return failed.length;
   },
 
   async cancelJob(jobId: string): Promise<void> {

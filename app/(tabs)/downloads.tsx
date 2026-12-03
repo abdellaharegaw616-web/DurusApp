@@ -4,6 +4,7 @@ import {
   Modal,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -26,6 +27,7 @@ import { useLanguage } from '@/i18n/LanguageContext';
 import { DownloadJobRecord, downloadQueueService } from '@/services/downloadQueueService';
 import { localManifestService } from '@/services/localManifestService';
 import { localMediaStorage } from '@/services/localMediaStorage';
+import { preferencesService } from '@/services/preferencesService';
 import { telegramLessonService } from '@/services/telegramLessonService';
 import { telegramMediaService } from '@/services/telegramMediaService';
 import { SavedTelegramLesson } from '@/types/telegramLesson';
@@ -47,6 +49,7 @@ export default function DownloadsScreen() {
   const [lessons, setLessons] = useState<SavedTelegramLesson[]>([]);
   const [queueJobs, setQueueJobs] = useState<DownloadJobRecord[]>([]);
   const [totalUsedLabel, setTotalUsedLabel] = useState<string>('0.0 MB');
+  const [wifiOnly, setWifiOnly] = useState<boolean>(true);
   const [filterType, setFilterType] = useState<DownloadFilter>('all');
 
   const [manifestModalVisible, setManifestModalVisible] = useState(false);
@@ -54,14 +57,16 @@ export default function DownloadsScreen() {
   const [manifestFeedback, setManifestFeedback] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    const [tgLessons, jobs] = await Promise.all([
+    const [tgLessons, jobs, prefs] = await Promise.all([
       telegramLessonService.reconcileMissingDownloads((l) =>
         telegramMediaService.hasVerifiedLessonFile(l)
       ),
       downloadQueueService.loadJobs(),
+      preferencesService.getPreferences(),
     ]);
     setLessons(tgLessons);
     setQueueJobs(jobs);
+    setWifiOnly(prefs.wifiOnly);
     const totalBytes = localMediaStorage.getTotalLocalMediaBytes();
     setTotalUsedLabel(formatBytes(totalBytes));
   }, []);
@@ -197,23 +202,32 @@ export default function DownloadsScreen() {
         <AppHeader onAddPress={() => router.push('/telegram-lessons' as any)} />
 
         <View style={styles.header}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.title}>{t('downloadsHeader')}</Text>
             <Text style={styles.subtitle}>{t('downloadsSub')}</Text>
           </View>
-          <TouchableOpacity
-            style={styles.manifestBtn}
-            onPress={() => {
-              setManifestFeedback(null);
-              setManifestModalVisible(true);
-            }}
-          >
-            <Ionicons name="code-slash-outline" size={15} color={Palette.forestGreen} />
-            <Text style={styles.manifestBtnText}>Manifest</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              style={styles.manifestBtn}
+              onPress={() => router.push('/telegram-sync' as any)}
+            >
+              <Ionicons name="sync-outline" size={15} color={Palette.forestGreen} />
+              <Text style={styles.manifestBtnText}>Sync</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.manifestBtn}
+              onPress={() => {
+                setManifestFeedback(null);
+                setManifestModalVisible(true);
+              }}
+            >
+              <Ionicons name="code-slash-outline" size={15} color={Palette.forestGreen} />
+              <Text style={styles.manifestBtnText}>Manifest</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* Storage Usage Card */}
+        {/* Storage Usage & Wi-Fi Policy Card */}
         <View style={styles.storageCard}>
           <View style={styles.storageHeaderRow}>
             <View style={styles.storageInfoLeft}>
@@ -232,6 +246,32 @@ export default function DownloadsScreen() {
                 styles.storageBarFill,
                 { width: downloadedItems.length > 0 ? '25%' : '4%' },
               ]}
+            />
+          </View>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginTop: Spacing.sm,
+              paddingTop: Spacing.xs + 2,
+              borderTopWidth: 1,
+              borderTopColor: '#F3F4F6',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Ionicons name="wifi-outline" size={16} color={Palette.forestGreen} />
+              <Text style={styles.storageLabel}>{t('wifiOnlyLabel')}</Text>
+            </View>
+            <Switch
+              value={wifiOnly}
+              onValueChange={async (val) => {
+                setWifiOnly(val);
+                await downloadQueueService.setWifiOnly(val);
+                await loadAll();
+              }}
+              trackColor={{ false: '#D1D5DB', true: '#86EFAC' }}
+              thumbColor={wifiOnly ? Palette.forestGreen : '#F9FAFB'}
             />
           </View>
         </View>

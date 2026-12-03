@@ -16,6 +16,7 @@
     "utils/telegramUrl.ts",
     "services/telegramLessonCore.ts",
     "services/telegramExportParser.ts",
+    "services/telegramSyncCore.ts",
     "services/localManifestCore.ts",
     "services/localProgressCore.ts",
     "services/downloadQueueCore.ts",

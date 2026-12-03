@@ -148,6 +148,13 @@ function RootLayoutNav() {
               presentation: 'card',
             }}
           />
+          <Stack.Screen
+            name="telegram-sync"
+            options={{
+              headerShown: false,
+              presentation: 'card',
+            }}
+          />
           <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
         </Stack>
       </View>
