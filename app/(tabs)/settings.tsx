@@ -94,6 +94,25 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleImportTelegramExport = async () => {
+    try {
+      const picked = await localMediaStorage.pickJsonFileText();
+      if (picked.canceled) return;
+      if (!picked.success || !picked.text) {
+        Alert.alert(t('errorTitle'), picked.error || 'Could not read Telegram export file.');
+        return;
+      }
+      const res = await localManifestService.importTelegramChannelExport(picked.text);
+      await loadLocalStats();
+      Alert.alert(
+        res.channelName || 'Telegram Export',
+        `Imported ${res.importedSilsilas} series and ${res.importedLessons} lessons from @Mehabetu_aselefyah (${res.skippedDuplicates} duplicates skipped).`
+      );
+    } catch (err: any) {
+      Alert.alert(t('errorTitle'), err?.message || 'Could not import Telegram export.');
+    }
+  };
+
   const handleImportManifest = async () => {
     if (!manifestInput.trim()) {
       setManifestFeedback({ msg: 'Paste JSON manifest text before importing.', isError: true });
@@ -192,6 +211,15 @@ export default function SettingsScreen() {
             <Text style={[styles.backendDesc, { marginBottom: Spacing.sm }]}>
               Manifest: {localManifestService.getManifestPathLabel()}
             </Text>
+
+            <TouchableOpacity
+              style={styles.healthCheckBtn}
+              onPress={handleImportTelegramExport}
+              accessibilityRole="button"
+            >
+              <Ionicons name="paper-plane-outline" size={16} color={Palette.forestGreen} />
+              <Text style={styles.healthCheckBtnText}>{t('importTelegramExportBtn')}</Text>
+            </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.healthCheckBtn}

@@ -5,6 +5,7 @@ import downloadQueueCore from '../.tmp-test-build/services/downloadQueueCore.js'
 import localManifestCore from '../.tmp-test-build/services/localManifestCore.js';
 import localProgressCore from '../.tmp-test-build/services/localProgressCore.js';
 import preferencesCore from '../.tmp-test-build/services/preferencesCore.js';
+import telegramExportParser from '../.tmp-test-build/services/telegramExportParser.js';
 import telegramLessonCore from '../.tmp-test-build/services/telegramLessonCore.js';
 
 const {
@@ -24,6 +25,7 @@ const {
 
 const { createLocalProgressStore } = localProgressCore;
 const { createPreferencesService, DEFAULT_PREFERENCES } = preferencesCore;
+const { parseTelegramChannelExport } = telegramExportParser;
 const { createTelegramLessonService, filterTelegramLessons } = telegramLessonCore;
 
 function createMemoryAdapter() {
@@ -280,3 +282,61 @@ test('Download queue enforces concurrency cap, duplicate prevention, storage saf
   assert.equal(next.length, 1);
   assert.equal(next[0].id, 'j2');
 });
+
+test('Telegram Desktop chat export parser extracts genuine @Mehabetu_aselefyah PDFs, Audio parts, Series, and Teachers', () => {
+  assert.throws(
+    () => parseTelegramChannelExport('{not-json'),
+    /Malformed JSON/
+  );
+  assert.throws(
+    () => parseTelegramChannelExport('{"name":"Bad","messages":"invalid"}'),
+    /missing "messages"/
+  );
+
+  const exportPayload = JSON.stringify({
+    name: 'Mehabetu Aselefyah',
+    type: 'public_channel',
+    id: 123456,
+    messages: [
+      { id: 1, type: 'service', action: 'create_channel' },
+      {
+        id: 101,
+        type: 'message',
+        date: '2026-12-01T10:00:00',
+        media_type: 'audio_file',
+        mime_type: 'audio/mpeg',
+        file_name: 'part 1 aqeedah.mp3',
+        performer: 'Ustaz Verified',
+        title: 'Kitab Aqeedah - Part 1',
+        text: 'Aqeedah lesson by Ustaz Verified',
+      },
+      {
+        id: 102,
+        type: 'message',
+        date: '2026-12-02T12:00:00',
+        mime_type: 'application/pdf',
+        file_name: 'treatise.pdf',
+        text: [
+          { type: 'bold', text: 'Tafsir Notes Treatise PDF' },
+          '\nBy Shaykh Channel Teacher',
+        ],
+      },
+    ],
+  });
+
+  const parsed = parseTelegramChannelExport(exportPayload);
+  assert.equal(parsed.lessons.length, 2);
+  assert.equal(parsed.silsilas.length, 1);
+
+  assert.equal(parsed.lessons[0].telegramUrl, 'https://t.me/Mehabetu_aselefyah/101');
+  assert.equal(parsed.lessons[0].resourceType, 'audio');
+  assert.equal(parsed.lessons[0].teacherName, 'Ustaz Verified');
+  assert.equal(parsed.lessons[0].partNumber, 1);
+  assert.equal(parsed.lessons[0].category, 'aqeedah');
+
+  assert.equal(parsed.lessons[1].telegramUrl, 'https://t.me/Mehabetu_aselefyah/102');
+  assert.equal(parsed.lessons[1].resourceType, 'pdf');
+  assert.equal(parsed.lessons[1].category, 'tafsir');
+  assert.equal(parsed.lessons[1].teacherName, 'Shaykh Channel Teacher');
+});
+

@@ -11,6 +11,7 @@ import {
   validateCatalogManifest,
 } from './localManifestCore';
 import { LOCAL_ROOT_DIR, localMediaStorage } from './localMediaStorage';
+import { parseTelegramChannelExport } from './telegramExportParser';
 import { telegramLessonService } from './telegramLessonService';
 
 const MANIFEST_FILENAME = 'catalog_manifest.json';
@@ -193,6 +194,68 @@ export const localManifestService = {
     const latestLessons = await telegramLessonService.loadLessons();
     const synced = await this.syncManifestWithSavedLessons(latestLessons);
     return JSON.stringify(synced, null, 2);
+  },
+
+  /**
+   * Imports a Telegram Desktop chat export (`result.json`) into the local
+   * `@Mehabetu_aselefyah` catalog without overwriting or duplicating existing items.
+   */
+  async importTelegramChannelExport(rawJson: string): Promise<{
+    success: boolean;
+    channelName: string;
+    importedLessons: number;
+    importedSilsilas: number;
+    skippedDuplicates: number;
+    errors: string[];
+  }> {
+    const parsed = parseTelegramChannelExport(rawJson);
+    const existingLessons = await telegramLessonService.loadLessons();
+    const existingUrls = new Set(existingLessons.map((l) => l.normalizedUrl));
+
+    let importedSilsilas = 0;
+    let importedLessons = 0;
+    let skippedDuplicates = 0;
+    const errors: string[] = [];
+
+    for (const s of parsed.silsilas) {
+      try {
+        await this.upsertSilsila(s);
+        importedSilsilas++;
+      } catch (err: any) {
+        errors.push(err?.message || `Skipped series "${s.titleEn}"`);
+      }
+    }
+
+    for (const entry of parsed.lessons) {
+      const idMatch = entry.telegramUrl.match(/\/(\d+)$/);
+      const canonical = idMatch
+        ? `https://t.me/mehabetu_aselefyah/${idMatch[1]}`
+        : entry.telegramUrl.toLowerCase();
+      if (existingUrls.has(canonical)) {
+        skippedDuplicates++;
+        continue;
+      }
+
+      try {
+        const saved = await telegramLessonService.saveLesson(entry);
+        existingUrls.add(saved.normalizedUrl);
+        importedLessons++;
+      } catch (err: any) {
+        errors.push(err?.message || `Skipped "${entry.title}"`);
+      }
+    }
+
+    const latestLessons = await telegramLessonService.loadLessons();
+    await this.syncManifestWithSavedLessons(latestLessons);
+
+    return {
+      success: importedLessons > 0 || importedSilsilas > 0 || skippedDuplicates > 0,
+      channelName: parsed.channelName,
+      importedLessons,
+      importedSilsilas,
+      skippedDuplicates,
+      errors,
+    };
   },
 
   getManifestPathLabel(): string {

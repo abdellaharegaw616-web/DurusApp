@@ -252,6 +252,44 @@ export const localMediaStorage = {
     }
   },
 
+  async pickJsonFileText(): Promise<{
+    canceled: boolean;
+    success: boolean;
+    text?: string;
+    fileName?: string;
+    error?: string;
+  }> {
+    if (Platform.OS === 'web') {
+      return {
+        canceled: false,
+        success: false,
+        error: 'File picker import is supported on Android and iOS devices.',
+      };
+    }
+    try {
+      const picked = await File.pickFileAsync({
+        multipleFiles: false,
+        mimeTypes: ['application/json', 'text/plain', '*/*'],
+      });
+      if (picked.canceled || !picked.result) {
+        return { canceled: true, success: false };
+      }
+      const text = await picked.result.text();
+      return {
+        canceled: false,
+        success: true,
+        text,
+        fileName: picked.result.name,
+      };
+    } catch (err: any) {
+      return {
+        canceled: false,
+        success: false,
+        error: err?.message || 'Could not read selected JSON file.',
+      };
+    }
+  },
+
   getTotalLocalMediaBytes(): number {
     if (Platform.OS === 'web') return 0;
     let total = sumDirectoryBytes(new Directory(getLocalRootDir(), MEDIA_SUBDIR));

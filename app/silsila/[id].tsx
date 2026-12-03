@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { Button } from '@/components/Button';
+import { KitabCover } from '@/components/KitabCover';
 import { EmptyView, LoadingView } from '@/components/StateViews';
 import { TelegramLessonModal } from '@/components/TelegramLessonModal';
 import { Palette } from '@/constants/Colors';
@@ -327,10 +328,19 @@ export default function SilsilaDetailScreen() {
         <LoadingView />
       ) : (
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {/* Hero Summary Card (matching Screenshots 1 & 3) */}
+          {/* Hero Summary Card (matching Screenshots 1, 3, 4 & 5) */}
           <View style={styles.heroCard}>
-            <View style={styles.coverBox}>
-              <Ionicons name="book" size={44} color={Palette.gold} />
+            <View style={{ marginBottom: Spacing.md }}>
+              <KitabCover
+                title={silsilaTitle}
+                categoryKey={
+                  silsilaMeta?.categoryKey ||
+                  (lessons[0]?.category && lessons[0].category !== 'other'
+                    ? (lessons[0].category as any)
+                    : 'aqeedah')
+                }
+                size="hero"
+              />
             </View>
             <Text style={styles.seriesTitle}>{silsilaTitle}</Text>
             <Text style={styles.seriesTeacher}>{teacherName}</Text>
@@ -471,11 +481,22 @@ export default function SilsilaDetailScreen() {
                   </View>
 
                   {isDownloaded ? (
-                    <View style={styles.rowActionCircle}>
+                    <View
+                      style={[
+                        styles.rowActionCircle,
+                        isCompleted && styles.rowActionCircleDone,
+                      ]}
+                    >
                       <Ionicons
-                        name={lesson.resourceType === 'audio' ? 'play' : 'document-text'}
+                        name={
+                          isCompleted
+                            ? 'checkmark'
+                            : lesson.resourceType === 'audio'
+                            ? 'play'
+                            : 'document-text'
+                        }
                         size={18}
-                        color={Palette.forestGreen}
+                        color={isCompleted ? Palette.white : Palette.forestGreen}
                       />
                     </View>
                   ) : (
@@ -742,5 +763,9 @@ const styles = StyleSheet.create({
     borderColor: '#C8E6C9',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  rowActionCircleDone: {
+    backgroundColor: Palette.forestGreen,
+    borderColor: Palette.forestGreen,
   },
 });

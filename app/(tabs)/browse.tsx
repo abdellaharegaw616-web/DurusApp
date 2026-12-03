@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/AppHeader';
+import { KitabCover } from '@/components/KitabCover';
 import { SearchInput } from '@/components/SearchInput';
 import { SilsilaModal } from '@/components/SilsilaModal';
 import { EmptyView } from '@/components/StateViews';
@@ -144,6 +145,8 @@ export default function BrowseScreen() {
         id: string;
         title: string;
         teacherName: string;
+        description: string;
+        categoryKey: CategoryKey;
         totalExpected: number;
         hasKitabPdf: boolean;
         lessons: SavedTelegramLesson[];
@@ -153,10 +156,22 @@ export default function BrowseScreen() {
     for (const s of manifestSilsilas) {
       const title =
         language === 'ar' ? s.titleAr : language === 'am' ? s.titleAm : s.titleEn;
+      const desc =
+        language === 'ar'
+          ? s.descriptionAr
+          : language === 'am'
+          ? s.descriptionAm
+          : s.descriptionEn;
       map.set(s.id, {
         id: s.id,
         title,
         teacherName: s.teacherName || '@Mehabetu_aselefyah',
+        description:
+          desc ||
+          (s.teacherName
+            ? `Series by ${s.teacherName} • @Mehabetu_aselefyah`
+            : 'Series from @Mehabetu_aselefyah'),
+        categoryKey: s.categoryKey,
         totalExpected: s.totalLessons || 0,
         hasKitabPdf: Boolean(s.kitabPdfRelativePath || s.kitabPdfUrl),
         lessons: [],
@@ -172,10 +187,20 @@ export default function BrowseScreen() {
           existing.hasKitabPdf = true;
         }
       } else {
+        const catKey: CategoryKey =
+          l.category && l.category !== 'other'
+            ? (l.category as CategoryKey)
+            : 'aqeedah';
         map.set(l.silsilaId, {
           id: l.silsilaId,
           title: l.silsilaId,
           teacherName: l.teacherName || '@Mehabetu_aselefyah',
+          description:
+            l.description ||
+            (l.teacherName
+              ? `Series by ${l.teacherName} • @Mehabetu_aselefyah`
+              : 'Series from @Mehabetu_aselefyah'),
+          categoryKey: catKey,
           totalExpected: 0,
           hasKitabPdf: l.resourceType === 'pdf' || l.resourceType === 'book',
           lessons: [l],
@@ -285,6 +310,25 @@ export default function BrowseScreen() {
       Alert.alert(t('errorTitle'), res.error);
     } else {
       Alert.alert(t('queueTitle'), 'Added to local download queue.');
+    }
+  };
+
+  const handleImportTelegramExport = async () => {
+    try {
+      const picked = await localMediaStorage.pickJsonFileText();
+      if (picked.canceled) return;
+      if (!picked.success || !picked.text) {
+        Alert.alert(t('errorTitle'), picked.error || 'Could not read Telegram export file.');
+        return;
+      }
+      const res = await localManifestService.importTelegramChannelExport(picked.text);
+      await loadLocalCatalog();
+      Alert.alert(
+        res.channelName || 'Telegram Export',
+        `Imported ${res.importedSilsilas} series and ${res.importedLessons} items from @Mehabetu_aselefyah.`
+      );
+    } catch (err: any) {
+      Alert.alert(t('errorTitle'), err?.message || 'Invalid Telegram export JSON.');
     }
   };
 
@@ -487,20 +531,30 @@ export default function BrowseScreen() {
                 <Text style={styles.tabSectionLabel}>
                   {t('silsilasTab')} ({seriesCards.length})
                 </Text>
-                <TouchableOpacity
-                  onPress={() => setSilsilaModalVisible(true)}
-                  style={styles.tabActionPill}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.tabActionPillText}>{t('newSeriesBtn')}</Text>
-                </TouchableOpacity>
+                <View style={styles.tabActionRow}>
+                  <TouchableOpacity
+                    onPress={handleImportTelegramExport}
+                    style={styles.tabSecondaryPill}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="paper-plane-outline" size={13} color={Palette.forestGreen} />
+                    <Text style={styles.tabSecondaryPillText}>result.json</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setSilsilaModalVisible(true)}
+                    style={styles.tabActionPill}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.tabActionPillText}>{t('newSeriesBtn')}</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {seriesCards.length === 0 ? (
                 <EmptyView
                   icon="albums-outline"
                   title={t('silsilasTab')}
-                  subtitle="Create a series (Silsila) sourced from https://t.me/Mehabetu_aselefyah to group ordered audio parts and a Kitab PDF."
+                  subtitle="Create a series or import a Telegram Desktop result.json export from https://t.me/Mehabetu_aselefyah."
                   actionTitle={t('newSeriesBtn')}
                   onAction={() => setSilsilaModalVisible(true)}
                 />
@@ -508,7 +562,6 @@ export default function BrowseScreen() {
                 seriesCards.map((series) => {
                   const done = series.lessons.filter((l) => completedIds.has(l.id)).length;
                   const total = Math.max(series.lessons.length, series.totalExpected);
-                  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
                   return (
                     <TouchableOpacity
@@ -522,15 +575,20 @@ export default function BrowseScreen() {
                       }
                       style={styles.silsilaCard}
                     >
-                      <View style={styles.silsilaIcon}>
-                        <Ionicons name="book" size={24} color={Palette.gold} />
-                      </View>
+                      <KitabCover
+                        title={series.title}
+                        categoryKey={series.categoryKey}
+                        size="compact"
+                      />
                       <View style={styles.silsilaMeta}>
-                        <Text style={styles.silsilaTitle} numberOfLines={2}>
+                        <Text style={styles.silsilaTitle} numberOfLines={1}>
                           {series.title}
                         </Text>
                         <Text style={styles.silsilaTeacher} numberOfLines={1}>
                           {series.teacherName}
+                        </Text>
+                        <Text style={styles.silsilaDesc} numberOfLines={2}>
+                          {series.description}
                         </Text>
                         <View style={styles.silsilaFooterRow}>
                           <Text style={styles.silsilaCount}>
@@ -542,11 +600,8 @@ export default function BrowseScreen() {
                             </View>
                           )}
                         </View>
-                        <View style={styles.seriesProgressTrack}>
-                          <View style={[styles.seriesProgressFill, { width: `${pct}%` }]} />
-                        </View>
                       </View>
-                      <Ionicons name="chevron-forward" size={18} color={Palette.forestGreen} />
+                      <Ionicons name="chevron-forward" size={18} color={Palette.mutedText} />
                     </TouchableOpacity>
                   );
                 })
@@ -556,7 +611,7 @@ export default function BrowseScreen() {
             <>
               <View style={styles.tabActionBar}>
                 <Text style={styles.tabSectionLabel}>
-                  {t('kitabPdfTab')} ({pdfLessons.length})
+                  {t('authenticKitabsHeader')} ({pdfLessons.length})
                 </Text>
                 <TouchableOpacity
                   onPress={() => {
@@ -654,7 +709,7 @@ export default function BrowseScreen() {
                             />
                             <Text style={styles.pdfDownloadBtnText}>
                               {item.mediaUrl
-                                ? t('downloadOfflineBtn')
+                                ? t('saveOfflineBtn')
                                 : t('pickDeviceFileBtn')}
                             </Text>
                           </TouchableOpacity>
@@ -787,9 +842,32 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   tabSectionLabel: {
+    flex: 1,
     fontSize: Typography.fontSizes.base,
     fontWeight: Typography.fontWeights.bold,
     color: Palette.darkText,
+    paddingRight: Spacing.sm,
+  },
+  tabActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tabSecondaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.lightGreen,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 7,
+    borderRadius: 18,
+  },
+  tabSecondaryPillText: {
+    color: Palette.forestGreen,
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: Typography.fontWeights.bold,
   },
   tabActionPill: {
     backgroundColor: Palette.forestGreen,
@@ -877,6 +955,12 @@ const styles = StyleSheet.create({
     fontWeight: Typography.fontWeights.semibold,
     marginTop: 2,
   },
+  silsilaDesc: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.mutedText,
+    marginTop: 3,
+    lineHeight: 16,
+  },
   silsilaFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -885,7 +969,8 @@ const styles = StyleSheet.create({
   },
   silsilaCount: {
     fontSize: Typography.fontSizes.xs,
-    color: Palette.mutedText,
+    fontWeight: Typography.fontWeights.bold,
+    color: Palette.darkText,
   },
   kitabMiniPill: {
     backgroundColor: '#FEF3C7',

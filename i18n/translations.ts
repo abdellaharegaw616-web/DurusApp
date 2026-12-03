@@ -266,6 +266,9 @@ export const translations = {
     openChannelShortcut: 'Open @Mehabetu_aselefyah to copy post link or download file',
     openPdfBtn: 'Open PDF',
     sortOneToEnd: '1 → End',
+    authenticKitabsHeader: 'Authentic Kitab & Treatise PDFs',
+    saveOfflineBtn: 'Save Offline',
+    importTelegramExportBtn: 'Import Telegram Export (JSON)',
   },
   ar: {
     appName: 'دروس',
@@ -534,6 +537,9 @@ export const translations = {
     openChannelShortcut: 'افتح قناة @Mehabetu_aselefyah لنسخ الرابط أو تنزيل الملف',
     openPdfBtn: 'فتح PDF',
     sortOneToEnd: '1 ← النهاية',
+    authenticKitabsHeader: 'الكتب والرسائل المعتمدة PDF',
+    saveOfflineBtn: 'حفظ دون اتصال',
+    importTelegramExportBtn: 'استيراد تصدير تيليجرام (JSON)',
   },
   am: {
     appName: 'ዱሩስ',
@@ -802,6 +808,9 @@ export const translations = {
     openChannelShortcut: 'ፖስት ሊንክ ወይም ፋይል ለማምጣት @Mehabetu_aselefyah ክፈት',
     openPdfBtn: 'PDF ክፈት',
     sortOneToEnd: 'ከ 1 → መጨረሻ',
+    authenticKitabsHeader: 'የታመኑ የኪታብ እና የመጽሐፍ PDFዎች',
+    saveOfflineBtn: 'ለኦፍላይን አስቀምጥ',
+    importTelegramExportBtn: 'የቴሌግራም ፋይል አስገባ (result.json)',
   },
 };
 
