@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -7,16 +8,21 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
+import { ErrorView } from '@/components/StateViews';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { lessonService } from '@/services/lessonService';
+import { downloadQueueService } from '@/services/downloadQueueService';
+import { telegramLessonService } from '@/services/telegramLessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { usePlayer } from '@/context/PlayerContext';
 import { useBookmarks } from '@/context/BookmarkContext';
+import { Lesson } from '@/types';
+import { SavedTelegramLesson } from '@/types/telegramLesson';
 import { openTelegramPost } from '@/utils/openTelegram';
 import { storageService } from '@/services/storageService';
 
@@ -48,49 +54,83 @@ export default function AudioPlayerScreen() {
     cycleSpeed,
   } = usePlayer();
 
-  // If opened directly with an ID different from currentLesson, load that lesson
-  const activeLesson =
-    lessonService.getLessonById(id || '') || currentLesson || lessonService.getAllLessons()[0];
+  const [loadedLesson, setLoadedLesson] = React.useState<Lesson | null>(null);
+  const [savedTg, setSavedTg] = React.useState<SavedTelegramLesson | null>(null);
+  const [isFetchingLesson, setIsFetchingLesson] = React.useState<boolean>(true);
 
-  const audioFilename = `${activeLesson.id}.mp3`;
-  const audioStoragePath = `audio/${audioFilename}`;
+  const loadAudioLesson = useCallback(async () => {
+    const lessonId = id || '';
+    try {
+      const [fetched, tg] = await Promise.all([
+        lessonId ? lessonService.getLessonByIdAsync(lessonId) : Promise.resolve(null),
+        lessonId ? telegramLessonService.getLessonById(lessonId) : Promise.resolve(null),
+      ]);
+      setLoadedLesson(fetched || currentLesson || null);
+      setSavedTg(tg);
+    } finally {
+      setIsFetchingLesson(false);
+    }
+  }, [id, currentLesson]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAudioLesson();
+    }, [loadAudioLesson])
+  );
+
+  const activeLesson = loadedLesson || currentLesson || null;
+  const audioFilename = `${activeLesson?.id || id || 'unknown'}.mp3`;
+  const relativeAudioPath = savedTg?.localAudioRelativePath || activeLesson?.localAudioPath;
 
   const [isDownloaded, setIsDownloaded] = React.useState<boolean>(false);
   const [isDownloading, setIsDownloading] = React.useState<boolean>(false);
   const [downloadFeedback, setDownloadFeedback] = React.useState<string | null>(null);
 
+  const autoPlayedIdRef = React.useRef<string | null>(null);
+
   React.useEffect(() => {
     let isMounted = true;
-    storageService.isDownloaded(audioFilename).then((res) => {
+    if (!activeLesson) {
+      Promise.resolve().then(() => {
+        if (isMounted) setIsDownloaded(false);
+      });
+      return () => {
+        isMounted = false;
+      };
+    }
+    storageService.isDownloaded(audioFilename, relativeAudioPath).then((res) => {
       if (isMounted) setIsDownloaded(res.isDownloaded);
     });
     return () => {
       isMounted = false;
     };
-  }, [audioFilename]);
+  }, [audioFilename, relativeAudioPath, activeLesson]);
 
-  const handleDownloadAudio = async () => {
+  const runAudioDownload = async (lessonId: string) => {
+    if (!savedTg?.mediaUrl) {
+      setDownloadFeedback(
+        'No direct HTTPS audio URL attached. Use "Import File from Device" inside Telegram Lessons or open the original post.'
+      );
+      setTimeout(() => setDownloadFeedback(null), 4500);
+      return;
+    }
+
     setIsDownloading(true);
     setDownloadFeedback(null);
     try {
-      const res = await storageService.downloadAndVerify(
-        audioStoragePath,
-        audioFilename,
-        'lesson-audio',
-        undefined,
-        activeLesson.id
-      );
-      if (res.success) {
-        setIsDownloaded(true);
-        setDownloadFeedback(
-          language === 'ar'
-            ? 'تم حفظ الدرس الصوتي بنجاح للاستماع دون اتصال.'
-            : language === 'am'
-            ? 'የድምጽ ትምህርቱ ከመስመር ውጭ ለማዳመጥ በሚገባ ተቀምጧል።'
-            : 'Audio saved for verified offline listening.'
-        );
+      const res = await downloadQueueService.enqueueDownload({
+        itemType: 'audio',
+        itemId: lessonId,
+        title: savedTg.title || activeLesson?.titleEn || 'Audio Lesson',
+        author: savedTg.teacherName,
+        mediaType: 'audio',
+        sourceUrl: savedTg.mediaUrl,
+        filename: audioFilename,
+      });
+      if (res.queued) {
+        setDownloadFeedback('Queued for download & local verification in Downloads.');
       } else {
-        setDownloadFeedback(res.error || 'Download failed');
+        setDownloadFeedback(res.error || 'Could not queue download.');
       }
     } finally {
       setIsDownloading(false);
@@ -98,24 +138,76 @@ export default function AudioPlayerScreen() {
     }
   };
 
+  const handleDownloadAudio = async () => {
+    if (!activeLesson) return;
+    await runAudioDownload(activeLesson.id);
+  };
+
   const handleDeleteAudio = async () => {
-    await storageService.removeDownloadedMedia(audioFilename);
+    await storageService.removeDownloadedMedia(audioFilename, relativeAudioPath);
+    if (activeLesson) {
+      await telegramLessonService.updateDownloadState(activeLesson.id, {
+        downloadStatus: 'none',
+        localAudioRelativePath: undefined,
+        downloadProgress: 0,
+      });
+    }
     setIsDownloaded(false);
     setDownloadFeedback(
       language === 'ar'
-        ? 'تم حذف الملف الصوتي من التخزين غير المتصل'
+        ? 'تم حذف الملف الصوتي من التخزين المحلي'
         : language === 'am'
-        ? 'የወረደው ድምጽ ከመስመር ውጭ ማከማቻ ተሰርዟል'
-        : 'Audio removed from offline storage.'
+        ? 'የወረደው ድምጽ ከአካባቢያዊ ማከማቻ ተሰርዟል'
+        : 'Audio removed from local device storage.'
     );
     setTimeout(() => setDownloadFeedback(null), 3500);
   };
 
   React.useEffect(() => {
-    if (activeLesson && currentLesson?.id !== activeLesson.id) {
+    if (
+      activeLesson &&
+      currentLesson?.id !== activeLesson.id &&
+      autoPlayedIdRef.current !== activeLesson.id
+    ) {
+      autoPlayedIdRef.current = activeLesson.id;
       playLesson(activeLesson);
     }
-  }, [activeLesson?.id]);
+  }, [activeLesson, currentLesson?.id, playLesson]);
+
+  if (isFetchingLesson && !activeLesson) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="light" />
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color={Palette.gold} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!activeLesson) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="light" />
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => router.back()}
+            style={styles.circleBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss player"
+          >
+            <Ionicons name="chevron-down" size={24} color={Palette.white} />
+          </TouchableOpacity>
+        </View>
+        <ErrorView
+          title="No Audio Loaded"
+          message="Save an audio lesson from https://t.me/Mehabetu_aselefyah to play offline."
+          onRetry={() => router.push('/telegram-lessons' as any)}
+        />
+      </SafeAreaView>
+    );
+  }
 
   const bookmarked = isBookmarked(activeLesson.id);
 
@@ -180,7 +272,7 @@ export default function AudioPlayerScreen() {
           </View>
           <View style={styles.sampleBadge}>
             <Text style={styles.sampleBadgeText}>
-              {isLocalFile || isDownloaded ? 'Offline Verified Audio' : t('sampleBadge')}
+              {isLocalFile || isDownloaded ? t('downloadedBadge') : t('notDownloadedBadge')}
             </Text>
           </View>
         </View>

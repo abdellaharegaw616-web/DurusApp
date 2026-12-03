@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { createAudioPlayer, setAudioModeAsync, AudioPlayer, AudioStatus } from 'expo-audio';
-import { Lesson } from '@/types';
-import { SAMPLE_LESSONS } from '@/constants/sampleData';
+import { CategoryKey, Lesson } from '@/types';
+import { SavedTelegramLesson } from '@/types/telegramLesson';
 import { progressService } from '@/services/progressService';
 import { storageService } from '@/services/storageService';
 
@@ -10,13 +10,14 @@ interface PlayerContextType {
   isPlaying: boolean;
   isLoading: boolean;
   isBuffering: boolean;
-  position: number; // in seconds
-  duration: number; // in seconds
-  playbackSpeed: number; // 1.0, 1.25, 1.5, 2.0
+  position: number;
+  duration: number;
+  playbackSpeed: number;
   isMiniPlayerVisible: boolean;
   isLocalFile: boolean;
   errorMessage: string | null;
   playLesson: (lesson: Lesson, forceResume?: boolean) => Promise<void>;
+  playLocalAudioLesson: (savedLesson: SavedTelegramLesson, localUri: string) => Promise<void>;
   togglePlayPause: () => void;
   seekTo: (seconds: number) => void;
   skipForward: (seconds?: number) => void;
@@ -37,6 +38,7 @@ const PlayerContext = createContext<PlayerContextType>({
   isLocalFile: false,
   errorMessage: null,
   playLesson: async () => {},
+  playLocalAudioLesson: async () => {},
   togglePlayPause: () => {},
   seekTo: () => {},
   skipForward: () => {},
@@ -46,12 +48,12 @@ const PlayerContext = createContext<PlayerContextType>({
 });
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentLesson, setCurrentLesson] = useState<Lesson | null>(SAMPLE_LESSONS[0]);
+  const [currentLesson, setCurrentLesson] = useState<Lesson | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const [isBuffering] = useState<boolean>(false);
   const [position, setPosition] = useState<number>(0);
-  const [duration, setDuration] = useState<number>(1800);
+  const [duration, setDuration] = useState<number>(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
   const [isMiniPlayerVisible, setIsMiniPlayerVisible] = useState<boolean>(false);
   const [isLocalFile, setIsLocalFile] = useState<boolean>(false);
@@ -59,8 +61,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const playerRef = useRef<AudioPlayer | null>(null);
   const listenerSubscriptionRef = useRef<any>(null);
+  const lastSavedBucketRef = useRef<number>(-1);
 
-  // Initialize global audio session for background playback and interruptions
   useEffect(() => {
     try {
       setAudioModeAsync({
@@ -85,22 +87,29 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
-  // Periodic and on-pause progress persistence
-  useEffect(() => {
-    if (currentLesson?.id && position > 0) {
-      const isCompleted = duration > 0 && position >= duration - 10;
-      progressService.saveListeningProgress(currentLesson.id, position, duration, isCompleted);
-    }
-  }, [isPlaying, Math.floor(position / 10), currentLesson?.id, duration]);
+  const persistProgressIfNeeded = (lessonId: string, pos: number, dur: number, force = false) => {
+    if (!lessonId || pos <= 0) return;
+    const bucket = Math.floor(pos / 5);
+    if (!force && bucket === lastSavedBucketRef.current) return;
+    lastSavedBucketRef.current = bucket;
+    const isCompleted = dur > 0 && pos >= dur - 10;
+    progressService.saveListeningProgress(lessonId, pos, dur, isCompleted).catch(() => {});
+  };
 
-  const playLesson = async (lesson: Lesson, forceResume = true) => {
+  const startPlaybackFromUri = async (
+    lesson: Lesson,
+    uri: string,
+    local: boolean,
+    forceResume: boolean
+  ) => {
     setErrorMessage(null);
     setIsLoading(true);
     setCurrentLesson(lesson);
     setIsMiniPlayerVisible(true);
+    setIsLocalFile(local);
+    lastSavedBucketRef.current = -1;
 
     try {
-      // 1. Clean up existing player if any
       if (listenerSubscriptionRef.current) {
         try {
           listenerSubscriptionRef.current.remove();
@@ -115,39 +124,40 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         playerRef.current = null;
       }
 
-      // 2. Resolve media source (local verified file vs Supabase Storage URL)
-      const filename = `${lesson.id}.mp3`;
-      const storagePath = `audio/${filename}`;
-      const resolved = await storageService.resolvePlaybackUrl(storagePath, filename);
-      setIsLocalFile(resolved.isLocal);
-
-      // 3. Create real native AudioPlayer instance via expo-audio
-      const player = createAudioPlayer(resolved.uri, {
+      const player = createAudioPlayer(uri, {
         updateInterval: 500,
         keepAudioSessionActive: true,
       });
       playerRef.current = player;
       player.playbackRate = playbackSpeed;
 
-      // 4. Attach playbackStatusUpdate listener
       const subscription = player.addListener('playbackStatusUpdate', (status: AudioStatus) => {
         setIsPlaying(status.playing);
+        const currentSec =
+          typeof status.currentTime === 'number' ? Math.floor(status.currentTime) : 0;
+        const totalSec =
+          typeof status.duration === 'number' && status.duration > 0
+            ? Math.floor(status.duration)
+            : duration;
+
         if (typeof status.currentTime === 'number') {
-          setPosition(Math.floor(status.currentTime));
+          setPosition(currentSec);
         }
         if (typeof status.duration === 'number' && status.duration > 0) {
-          setDuration(Math.floor(status.duration));
+          setDuration(totalSec);
         }
+
+        if (currentSec > 0) {
+          persistProgressIfNeeded(lesson.id, currentSec, totalSec, false);
+        }
+
         if (status.didJustFinish) {
           setIsPlaying(false);
-          if (lesson.id && duration > 0) {
-            progressService.saveListeningProgress(lesson.id, duration, duration, true);
-          }
+          persistProgressIfNeeded(lesson.id, totalSec || currentSec, totalSec || currentSec, true);
         }
       });
       listenerSubscriptionRef.current = subscription;
 
-      // 5. Check saved progress to resume playback
       if (forceResume) {
         const savedProgress = await progressService.getListeningProgress(lesson.id);
         if (savedProgress && savedProgress.positionSeconds > 0 && !savedProgress.isCompleted) {
@@ -156,25 +166,124 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setPosition(savedProgress.positionSeconds);
           } catch {}
         }
+      } else {
+        setPosition(0);
       }
 
-      // 6. Begin playback
       player.play();
       setIsPlaying(true);
       setIsLoading(false);
     } catch (err: any) {
       setIsLoading(false);
       setIsPlaying(false);
-      setErrorMessage(err?.message || 'Failed to load audio stream');
+      setErrorMessage(err?.message || 'Failed to play local audio file.');
     }
+  };
+
+  const playLesson = async (lesson: Lesson, forceResume = true) => {
+    setErrorMessage(null);
+    setIsLoading(true);
+    setCurrentLesson(lesson);
+    setIsMiniPlayerVisible(true);
+
+    try {
+      const resolved = await storageService.resolveLocalPlaybackUrl(
+        lesson.id,
+        lesson.localAudioPath
+      );
+      if (!resolved.isLocal || !resolved.uri) {
+        setIsLoading(false);
+        setIsPlaying(false);
+        setIsLocalFile(false);
+        setErrorMessage(
+          resolved.error || 'Not downloaded: import or download the audio file locally first.'
+        );
+        return;
+      }
+      await startPlaybackFromUri(lesson, resolved.uri, true, forceResume);
+    } catch (err: any) {
+      setIsLoading(false);
+      setIsPlaying(false);
+      setErrorMessage(err?.message || 'Failed to load local audio file.');
+    }
+  };
+
+  const playLocalAudioLesson = async (
+    savedLesson: SavedTelegramLesson,
+    localUri: string
+  ) => {
+    const validCategories = new Set<CategoryKey>([
+      'aqeedah',
+      'manhaj',
+      'tafsir',
+      'hadith',
+      'fiqh',
+      'seerah',
+      'tazkiyah',
+      'quran_tajweed',
+      'arabic',
+      'islamic_history',
+    ]);
+    const categoryKey: CategoryKey = validCategories.has(savedLesson.category as CategoryKey)
+      ? (savedLesson.category as CategoryKey)
+      : 'aqeedah';
+    const teacherName = savedLesson.teacherName || '@Mehabetu_aselefyah';
+
+    const adaptedLesson: Lesson = {
+      id: savedLesson.id,
+      orderIndex: savedLesson.partNumber,
+      silsilaId: savedLesson.silsilaId,
+      seriesName: savedLesson.silsilaId,
+      titleEn: savedLesson.title,
+      titleAr: savedLesson.title,
+      titleAm: savedLesson.title,
+      teacherId: 'telegram-saved',
+      teacher: {
+        id: 'telegram-saved',
+        nameEn: teacherName,
+        nameAr: teacherName,
+        nameAm: teacherName,
+        roleEn: 'Telegram Channel (@Mehabetu_aselefyah)',
+        roleAr: 'قناة التيليجرام (@Mehabetu_aselefyah)',
+        roleAm: 'የቴሌግራም ቻናል (@Mehabetu_aselefyah)',
+        bioEn: '',
+        bioAr: '',
+        bioAm: '',
+      },
+      categoryId: categoryKey,
+      categoryKey,
+      duration: 'Offline Audio',
+      durationSeconds: 0,
+      publishDate: savedLesson.savedAt,
+      descriptionEn: savedLesson.description,
+      descriptionAr: savedLesson.description,
+      descriptionAm: savedLesson.description,
+      media: {
+        hasAudio: true,
+        hasPdf: false,
+        audioDurationSeconds: 0,
+        pdfPageCount: 0,
+        audioFileSize: savedLesson.fileSizeBytes
+          ? `${(savedLesson.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB`
+          : 'Offline',
+        pdfFileSize: '0 MB',
+      },
+      transcriptEn: savedLesson.description,
+      transcriptAr: savedLesson.description,
+      transcriptAm: savedLesson.description,
+      telegramPostUrl: savedLesson.telegramUrl,
+      localAudioPath: savedLesson.localAudioRelativePath,
+      localPdfPath: savedLesson.localPdfRelativePath,
+      isSample: false,
+    };
+
+    await startPlaybackFromUri(adaptedLesson, localUri, true, true);
   };
 
   const togglePlayPause = () => {
     if (!playerRef.current) {
       if (currentLesson) {
         playLesson(currentLesson);
-      } else if (SAMPLE_LESSONS.length > 0) {
-        playLesson(SAMPLE_LESSONS[0]);
       }
       return;
     }
@@ -183,6 +292,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (isPlaying) {
         playerRef.current.pause();
         setIsPlaying(false);
+        if (currentLesson?.id) {
+          persistProgressIfNeeded(currentLesson.id, position, duration, true);
+        }
       } else {
         playerRef.current.play();
         setIsPlaying(true);
@@ -193,12 +305,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const seekTo = (seconds: number) => {
-    const target = Math.max(0, Math.min(seconds, duration));
+    const maxSec = duration > 0 ? duration : seconds;
+    const target = Math.max(0, Math.min(seconds, maxSec));
     setPosition(target);
     if (playerRef.current) {
       try {
         playerRef.current.seekTo(target);
       } catch {}
+    }
+    if (currentLesson?.id) {
+      persistProgressIfNeeded(currentLesson.id, target, duration, true);
     }
   };
 
@@ -229,6 +345,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         playerRef.current.pause();
       } catch {}
     }
+    if (currentLesson?.id && position > 0) {
+      persistProgressIfNeeded(currentLesson.id, position, duration, true);
+    }
     setIsPlaying(false);
     setIsMiniPlayerVisible(false);
   };
@@ -247,6 +366,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isLocalFile,
         errorMessage,
         playLesson,
+        playLocalAudioLesson,
         togglePlayPause,
         seekTo,
         skipForward,

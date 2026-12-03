@@ -1,11 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -14,100 +16,114 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppHeader } from '@/components/AppHeader';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/Button';
 import { Palette } from '@/constants/Colors';
 import { Spacing, Typography } from '@/constants/Theme';
-import { useAuth } from '@/context/AuthContext';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { useLanguage } from '@/i18n/LanguageContext';
-import { checkSupabaseHealth, HealthCheckResult } from '@/services/supabase';
+import { localManifestService } from '@/services/localManifestService';
+import { localMediaStorage } from '@/services/localMediaStorage';
+import { preferencesService } from '@/services/preferencesService';
+import { telegramLessonService } from '@/services/telegramLessonService';
 import { SupportedLanguage } from '@/types';
 import { OFFICIAL_TELEGRAM_URL, openOfficialTelegram } from '@/utils/openTelegram';
 
 type AudioQuality = 'high' | 'standard' | 'saver';
 
+function formatStorageBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { language, setLanguage, t } = useLanguage();
   const { clearAllBookmarks } = useBookmarks();
-  const { user, profile, isAdmin, isConfigured, signIn, signUp, signOut } = useAuth();
 
   const [audioQuality, setAudioQuality] = useState<AudioQuality>('high');
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+  const [localMediaBytes, setLocalMediaBytes] = useState<number>(0);
+  const [lessonCount, setLessonCount] = useState<number>(0);
+  const [silsilaCount, setSilsilaCount] = useState<number>(0);
 
-  // Health check state
-  const [healthStatus, setHealthStatus] = useState<HealthCheckResult | null>(null);
-  const [isCheckingHealth, setIsCheckingHealth] = useState(false);
+  const [manifestModalVisible, setManifestModalVisible] = useState(false);
+  const [manifestInput, setManifestInput] = useState('');
+  const [manifestBusy, setManifestBusy] = useState(false);
+  const [manifestFeedback, setManifestFeedback] = useState<{ msg: string; isError: boolean } | null>(null);
 
-  // Auth form state
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authName, setAuthName] = useState('');
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
-  const [authSubmitting, setAuthSubmitting] = useState(false);
-  const [authFeedback, setAuthFeedback] = useState<{ msg: string; isError: boolean } | null>(null);
+  const loadLocalStats = useCallback(async () => {
+    try {
+      const [prefs, manifest, saved] = await Promise.all([
+        preferencesService.getPreferences(),
+        localManifestService.loadManifest(),
+        telegramLessonService.loadLessons(),
+      ]);
+      setAudioQuality(prefs.audioQuality);
+      setLocalMediaBytes(localMediaStorage.getTotalLocalMediaBytes());
+      setLessonCount(saved.length);
+      setSilsilaCount(manifest.silsilas.length);
+    } catch {}
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadLocalStats();
+    }, [loadLocalStats])
+  );
 
   const languageOptions: { key: SupportedLanguage; label: string; native: string }[] = [
-    { key: 'en', label: 'English', native: 'English' },
-    { key: 'ar', label: 'Arabic', native: 'العربية' },
-    { key: 'am', label: 'Amharic', native: 'አማርኛ' },
+    { key: 'en', label: 'English', native: 'English (LTR)' },
+    { key: 'ar', label: 'Arabic', native: 'العربية (RTL)' },
+    { key: 'am', label: 'Amharic', native: 'አማርኛ (LTR)' },
   ];
 
-  const handleTestBackendConnection = async () => {
-    setIsCheckingHealth(true);
-    setHealthStatus(null);
+  const handleExportManifest = async () => {
     try {
-      const result = await checkSupabaseHealth();
-      setHealthStatus(result);
-    } finally {
-      setIsCheckingHealth(false);
+      const json = await localManifestService.exportManifestJson();
+      await Share.share({
+        message: json,
+        title: 'Durus Local Catalog Manifest (JSON)',
+      });
+    } catch (err: any) {
+      Alert.alert(t('errorTitle'), err?.message || 'Could not export manifest.');
     }
   };
 
-  const handleAuthSubmit = async () => {
-    if (!authEmail.trim() || !authPassword.trim()) {
-      setAuthFeedback({ msg: 'Please provide both email and password.', isError: true });
+  const handleImportManifest = async () => {
+    if (!manifestInput.trim()) {
+      setManifestFeedback({ msg: 'Paste JSON manifest text before importing.', isError: true });
       return;
     }
-    if (!isConfigured) {
-      setAuthFeedback({
-        msg: 'Supabase credentials are not set in .env. Real authentication is disabled in local mode.',
+    setManifestBusy(true);
+    setManifestFeedback(null);
+    try {
+      const res = await localManifestService.importManifestJson(manifestInput);
+      if (res.success) {
+        await loadLocalStats();
+        setManifestFeedback({
+          msg: `Imported ${res.importedCount} new lesson(s) into local manifest.`,
+          isError: false,
+        });
+        setManifestInput('');
+      } else {
+        setManifestFeedback({
+          msg: res.errors.join(' ') || 'Manifest validation failed.',
+          isError: true,
+        });
+      }
+    } catch (err: any) {
+      setManifestFeedback({
+        msg: err?.message || 'Malformed JSON manifest.',
         isError: true,
       });
-      return;
-    }
-
-    setAuthSubmitting(true);
-    setAuthFeedback(null);
-
-    try {
-      if (isRegisterMode) {
-        const res = await signUp(authEmail.trim(), authPassword.trim(), authName.trim() || 'Student');
-        if (res.success) {
-          setAuthFeedback({ msg: 'Account created! Please check your email or sign in.', isError: false });
-          setIsRegisterMode(false);
-        } else {
-          setAuthFeedback({ msg: res.error || 'Failed to create account.', isError: true });
-        }
-      } else {
-        const res = await signIn(authEmail.trim(), authPassword.trim());
-        if (res.success) {
-          setAuthFeedback({ msg: 'Signed in successfully!', isError: false });
-          setAuthEmail('');
-          setAuthPassword('');
-        } else {
-          setAuthFeedback({ msg: res.error || 'Failed to sign in.', isError: true });
-        }
-      }
     } finally {
-      setAuthSubmitting(false);
+      setManifestBusy(false);
     }
-  };
-
-  const handleClearCache = () => {
-    setCacheNotice(t('cacheCleared'));
-    setTimeout(() => setCacheNotice(null), 3000);
   };
 
   const handleResetBookmarks = () => {
@@ -132,6 +148,7 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
+      <AppHeader />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.header}>
@@ -153,238 +170,62 @@ export default function SettingsScreen() {
           </View>
         )}
 
-        {/* ------------------------------------------------------------------ */}
-        {/* BACKEND & SECURITY DIAGNOSTICS SECTION (PHASE 3)                   */}
-        {/* ------------------------------------------------------------------ */}
+        {/* Local-Only Storage & Catalog Manifest */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Backend & Security (Supabase)</Text>
+          <Text style={styles.sectionTitle}>Local-Only Storage & Manifest</Text>
           <View style={styles.backendCard}>
             <View style={styles.backendStatusRow}>
               <View style={styles.backendStatusLeft}>
-                <View
-                  style={[
-                    styles.statusDot,
-                    { backgroundColor: isConfigured ? '#16A34A' : '#D97706' },
-                  ]}
-                />
-                <Text style={styles.backendStatusTitle}>
-                  {isConfigured ? 'Supabase Backend Configured' : 'Offline / Demo Mode'}
-                </Text>
+                <View style={[styles.statusDot, { backgroundColor: '#16A34A' }]} />
+                <Text style={styles.backendStatusTitle}>Device File Storage Active</Text>
               </View>
-              <View
-                style={[
-                  styles.statusBadge,
-                  { backgroundColor: isConfigured ? '#DCFCE7' : '#FEF3C7' },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusBadgeText,
-                    { color: isConfigured ? '#166534' : '#92400E' },
-                  ]}
-                >
-                  {isConfigured ? 'Ready' : 'Local'}
-                </Text>
+              <View style={[styles.statusBadge, { backgroundColor: '#DCFCE7' }]}>
+                <Text style={[styles.statusBadgeText, { color: '#166534' }]}>Local-Only</Text>
               </View>
             </View>
 
             <Text style={styles.backendDesc}>
-              {isConfigured
-                ? 'Connecting to live Supabase PostgreSQL backend with Row Level Security active.'
-                : 'Using local sample data and offline AsyncStorage cache. Add credentials to .env to connect to live Supabase.'}
+              {t('localOnlyStatus')}. Saved lessons: {lessonCount} • Silsilas: {silsilaCount} • Media used:{' '}
+              {formatStorageBytes(localMediaBytes)}.
             </Text>
 
-            {/* Health Check Button */}
+            <Text style={[styles.backendDesc, { marginBottom: Spacing.sm }]}>
+              Manifest: {localManifestService.getManifestPathLabel()}
+            </Text>
+
             <TouchableOpacity
               style={styles.healthCheckBtn}
-              onPress={handleTestBackendConnection}
-              disabled={isCheckingHealth}
+              onPress={() => {
+                setManifestFeedback(null);
+                setManifestModalVisible(true);
+              }}
               accessibilityRole="button"
             >
-              {isCheckingHealth ? (
-                <ActivityIndicator size="small" color={Palette.forestGreen} />
-              ) : (
-                <>
-                  <Ionicons name="pulse" size={16} color={Palette.forestGreen} />
-                  <Text style={styles.healthCheckBtnText}>Test Backend Health</Text>
-                </>
-              )}
+              <Ionicons name="document-text-outline" size={16} color={Palette.forestGreen} />
+              <Text style={styles.healthCheckBtnText}>{t('importManifestBtn')}</Text>
             </TouchableOpacity>
 
-            {healthStatus && (
-              <View
-                style={[
-                  styles.healthResultBox,
-                  { backgroundColor: healthStatus.isConnected ? '#F0FDF4' : '#FEF2F2' },
-                ]}
-              >
-                <Ionicons
-                  name={healthStatus.isConnected ? 'checkmark-circle' : 'alert-circle'}
-                  size={18}
-                  color={healthStatus.isConnected ? '#16A34A' : '#DC2626'}
-                />
-                <Text
-                  style={[
-                    styles.healthResultText,
-                    { color: healthStatus.isConnected ? '#166534' : '#991B1B' },
-                  ]}
-                >
-                  {healthStatus.isConnected
-                    ? `Healthy: Connected to ${healthStatus.url}`
-                    : `Connection Error: ${healthStatus.error}`}
-                </Text>
-              </View>
-            )}
+            <TouchableOpacity
+              style={[styles.healthCheckBtn, { marginBottom: Spacing.sm }]}
+              onPress={handleExportManifest}
+              accessibilityRole="button"
+            >
+              <Ionicons name="share-outline" size={16} color={Palette.forestGreen} />
+              <Text style={styles.healthCheckBtnText}>{t('exportManifestBtn')}</Text>
+            </TouchableOpacity>
 
             <View style={styles.innerDivider} />
 
-            {/* Security Guarantee List */}
             <View style={styles.securityList}>
               <View style={styles.securityItem}>
-                <Ionicons name="shield-checkmark" size={16} color={Palette.forestGreen} />
-                <Text style={styles.securityText}>Row Level Security: Enabled on all tables</Text>
+                <Ionicons name="phone-portrait-outline" size={16} color={Palette.forestGreen} />
+                <Text style={styles.securityText}>{t('localRetentionNotice')}</Text>
               </View>
               <View style={styles.securityItem}>
-                <Ionicons name="lock-closed" size={16} color={Palette.forestGreen} />
-                <Text style={styles.securityText}>Privilege Guard: Self-promotion to admin blocked</Text>
-              </View>
-              <View style={styles.securityItem}>
-                <Ionicons name="key" size={16} color={Palette.forestGreen} />
-                <Text style={styles.securityText}>Service-Role Key: Never bundled in client</Text>
+                <Ionicons name="paper-plane-outline" size={16} color={Palette.forestGreen} />
+                <Text style={styles.securityText}>Exclusive Source: {OFFICIAL_TELEGRAM_URL}</Text>
               </View>
             </View>
-          </View>
-        </View>
-
-        {/* ------------------------------------------------------------------ */}
-        {/* STUDENT / USER ACCOUNT SECTION                                     */}
-        {/* ------------------------------------------------------------------ */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Student Account & Cloud Sync</Text>
-          <View style={styles.accountCard}>
-            {user ? (
-              <View>
-                <View style={styles.accountHeaderRow}>
-                  <View style={styles.accountAvatar}>
-                    <Ionicons name="person" size={24} color={Palette.white} />
-                  </View>
-                  <View style={styles.accountInfo}>
-                    <Text style={styles.accountEmail}>{user.email}</Text>
-                    <View style={styles.roleBadgeWrap}>
-                      <View
-                        style={[
-                          styles.roleBadge,
-                          { backgroundColor: isAdmin ? '#FEF3C7' : '#DCFCE7' },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.roleBadgeText,
-                            { color: isAdmin ? '#92400E' : '#166534' },
-                          ]}
-                        >
-                          {isAdmin ? 'Administrator' : 'Student / Listener'}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.signOutBtn}
-                  onPress={signOut}
-                  accessibilityRole="button"
-                >
-                  <Ionicons name="log-out-outline" size={18} color="#DC2626" />
-                  <Text style={styles.signOutText}>Sign Out</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View>
-                <Text style={styles.accountSub}>
-                  Sign in to synchronize your bookmarks, listening progress, and reading history across your devices.
-                </Text>
-
-                {authFeedback && (
-                  <View
-                    style={[
-                      styles.feedbackBox,
-                      { backgroundColor: authFeedback.isError ? '#FEF2F2' : '#F0FDF4' },
-                    ]}
-                  >
-                    <Ionicons
-                      name={authFeedback.isError ? 'alert-circle' : 'checkmark-circle'}
-                      size={16}
-                      color={authFeedback.isError ? '#DC2626' : '#16A34A'}
-                    />
-                    <Text
-                      style={[
-                        styles.feedbackText,
-                        { color: authFeedback.isError ? '#991B1B' : '#166534' },
-                      ]}
-                    >
-                      {authFeedback.msg}
-                    </Text>
-                  </View>
-                )}
-
-                {isRegisterMode && (
-                  <TextInput
-                    style={styles.authInput}
-                    placeholder="Full Name"
-                    placeholderTextColor={Palette.mutedText}
-                    value={authName}
-                    onChangeText={setAuthName}
-                  />
-                )}
-
-                <TextInput
-                  style={styles.authInput}
-                  placeholder="Email Address"
-                  placeholderTextColor={Palette.mutedText}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  value={authEmail}
-                  onChangeText={setAuthEmail}
-                />
-
-                <TextInput
-                  style={styles.authInput}
-                  placeholder="Password"
-                  placeholderTextColor={Palette.mutedText}
-                  secureTextEntry
-                  value={authPassword}
-                  onChangeText={setAuthPassword}
-                />
-
-                <Button
-                  title={
-                    authSubmitting
-                      ? 'Please wait...'
-                      : isRegisterMode
-                        ? 'Create Account'
-                        : 'Sign In'
-                  }
-                  variant="primary"
-                  onPress={handleAuthSubmit}
-                  disabled={authSubmitting}
-                />
-
-                <TouchableOpacity
-                  style={styles.toggleAuthBtn}
-                  onPress={() => {
-                    setIsRegisterMode(!isRegisterMode);
-                    setAuthFeedback(null);
-                  }}
-                >
-                  <Text style={styles.toggleAuthText}>
-                    {isRegisterMode
-                      ? 'Already have an account? Sign In'
-                      : 'Need an account? Register as Student'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            )}
           </View>
         </View>
 
@@ -433,7 +274,10 @@ export default function SettingsScreen() {
                 <TouchableOpacity
                   key={q.key}
                   style={[styles.optionRow, isSelected && styles.optionRowSelected]}
-                  onPress={() => setAudioQuality(q.key)}
+                  onPress={() => {
+                    setAudioQuality(q.key);
+                    preferencesService.updatePreferences({ audioQuality: q.key }).catch(() => {});
+                  }}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: isSelected }}
                 >
@@ -454,19 +298,19 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        {/* Storage & Cache Management */}
+        {/* Storage & Bookmarks Management */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{t('cacheSection')}</Text>
           <View style={styles.actionCard}>
             <TouchableOpacity
-              onPress={handleClearCache}
+              onPress={() => router.push('/telegram-lessons' as any)}
               style={styles.actionCardRow}
               accessibilityRole="button"
-              accessibilityLabel={t('clearCacheBtn')}
+              accessibilityLabel={t('telegramLessonsTitle')}
             >
               <View style={styles.actionIconTitle}>
-                <Ionicons name="trash-bin-outline" size={20} color={Palette.forestGreen} />
-                <Text style={styles.actionCardText}>{t('clearCacheBtn')}</Text>
+                <Ionicons name="paper-plane-outline" size={20} color={Palette.forestGreen} />
+                <Text style={styles.actionCardText}>{t('telegramLessonsTitle')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={16} color={Palette.mutedText} />
             </TouchableOpacity>
@@ -538,7 +382,7 @@ export default function SettingsScreen() {
         <View style={styles.infoCard}>
           <View style={styles.infoRow}>
             <Text style={styles.infoKey}>{t('versionLabel')}</Text>
-            <Text style={styles.infoVal}>3.0.0 (Phase 3 Backend)</Text>
+            <Text style={styles.infoVal}>4.0.0 (Local-Only Offline)</Text>
           </View>
           <View style={styles.innerDivider} />
           <View style={styles.infoRow}>
@@ -547,11 +391,104 @@ export default function SettingsScreen() {
           </View>
           <View style={styles.innerDivider} />
           <View style={styles.infoRow}>
-            <Text style={styles.infoKey}>Backend Foundation</Text>
-            <Text style={styles.infoVal}>Supabase PostgreSQL • RLS Active</Text>
+            <Text style={styles.infoKey}>Local Persistence</Text>
+            <Text style={styles.infoVal}>JSON Manifest • AsyncStorage • FileSystem</Text>
           </View>
         </View>
       </ScrollView>
+
+      {/* Import JSON Manifest Modal */}
+      <Modal
+        visible={manifestModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setManifestModalVisible(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            justifyContent: 'center',
+            padding: Spacing.lg,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: Palette.warmCream,
+              borderRadius: Spacing.cardRadius,
+              padding: Spacing.lg,
+              borderWidth: 1,
+              borderColor: '#E5E7EB',
+            }}
+          >
+            <Text style={[styles.sectionTitle, { fontSize: Typography.fontSizes.lg }]}>
+              {t('importManifestBtn')}
+            </Text>
+            <Text style={[styles.backendDesc, { marginBottom: Spacing.sm }]}>
+              Paste a verified JSON catalog manifest sourced only from {OFFICIAL_TELEGRAM_URL}. Malformed manifests are rejected without altering saved data.
+            </Text>
+            {manifestFeedback && (
+              <View
+                style={[
+                  styles.feedbackBox,
+                  { backgroundColor: manifestFeedback.isError ? '#FEF2F2' : '#F0FDF4' },
+                ]}
+              >
+                <Ionicons
+                  name={manifestFeedback.isError ? 'alert-circle' : 'checkmark-circle'}
+                  size={16}
+                  color={manifestFeedback.isError ? '#DC2626' : '#16A34A'}
+                />
+                <Text
+                  style={[
+                    styles.feedbackText,
+                    { color: manifestFeedback.isError ? '#991B1B' : '#166534' },
+                  ]}
+                >
+                  {manifestFeedback.msg}
+                </Text>
+              </View>
+            )}
+            <TextInput
+              style={[styles.authInput, { height: 140, textAlignVertical: 'top' }]}
+              multiline
+              placeholder='{"manifestVersion": 1, "officialChannelUrl": "https://t.me/Mehabetu_aselefyah", "lessons": []}'
+              placeholderTextColor={Palette.mutedText}
+              value={manifestInput}
+              onChangeText={setManifestInput}
+            />
+            <View style={{ flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm }}>
+              <TouchableOpacity
+                onPress={() => setManifestModalVisible(false)}
+                style={[
+                  styles.healthCheckBtn,
+                  { flex: 1, backgroundColor: Palette.white, borderColor: '#D1D5DB', marginBottom: 0 },
+                ]}
+              >
+                <Text style={[styles.healthCheckBtnText, { color: Palette.darkText }]}>
+                  {t('cancelBtn')}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleImportManifest}
+                disabled={manifestBusy}
+                style={[
+                  styles.healthCheckBtn,
+                  { flex: 1, backgroundColor: Palette.forestGreen, borderColor: Palette.forestGreen, marginBottom: 0 },
+                ]}
+              >
+                {manifestBusy ? (
+                  <ActivityIndicator size="small" color={Palette.white} />
+                ) : (
+                  <Text style={[styles.healthCheckBtnText, { color: Palette.white }]}>
+                    {t('importManifestBtn')}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -8,16 +9,20 @@ import {
   Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ErrorView } from '@/components/StateViews';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
+import { downloadQueueService } from '@/services/downloadQueueService';
 import { lessonService } from '@/services/lessonService';
 import { progressService } from '@/services/progressService';
+import { telegramLessonService } from '@/services/telegramLessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
+import { Lesson } from '@/types';
+import { SavedTelegramLesson } from '@/types/telegramLesson';
 import { openTelegramPost, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
 import { storageService } from '@/services/storageService';
 
@@ -34,45 +39,73 @@ export default function PdfViewerScreen() {
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
   const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [lesson, setLesson] = useState<Lesson | null>(null);
+  const [savedTg, setSavedTg] = useState<SavedTelegramLesson | null>(null);
+  const [isLoaded, setIsLoaded] = useState<boolean>(false);
 
-  const lesson = lessonService.getLessonById(id || '');
   const pdfFilename = `${lesson?.id || id}_notes.pdf`;
-  const pdfStoragePath = `pdfs/${pdfFilename}`;
+  const relativePdfPath = savedTg?.localPdfRelativePath || lesson?.localPdfPath;
 
-  React.useEffect(() => {
-    if (lesson?.id) {
-      storageService.isDownloaded(pdfFilename).then((res) => {
-        setIsDownloaded(res.isDownloaded);
-      });
-      progressService.getReadingProgress(lesson.id).then((p) => {
-        if (p) setCurrentPage(p.lastPage);
-      });
+  const loadPdfLesson = useCallback(async () => {
+    const lessonId = id || '';
+    try {
+      const [fetched, tg] = await Promise.all([
+        lessonService.getLessonByIdAsync(lessonId),
+        telegramLessonService.getLessonById(lessonId),
+      ]);
+      setLesson(fetched);
+      setSavedTg(tg);
+      if (fetched?.id) {
+        const [dlCheck, rp] = await Promise.all([
+          storageService.isDownloaded(`${fetched.id}_notes.pdf`, tg?.localPdfRelativePath || fetched.localPdfPath),
+          progressService.getReadingProgress(fetched.id),
+        ]);
+        setIsDownloaded(dlCheck.isDownloaded);
+        if (rp) setCurrentPage(rp.lastPage);
+      }
+    } finally {
+      setIsLoaded(true);
     }
-  }, [lesson?.id, pdfFilename]);
+  }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPdfLesson();
+    }, [loadPdfLesson])
+  );
 
   React.useEffect(() => {
     if (lesson?.id) {
       const totalPages = lesson.media.pdfPageCount || 10;
       progressService.saveReadingProgress(lesson.id, currentPage, totalPages, currentPage >= totalPages);
     }
-  }, [currentPage, lesson?.id]);
+  }, [currentPage, lesson?.id, lesson?.media?.pdfPageCount]);
 
   const handleDownload = async () => {
+    if (!savedTg?.mediaUrl) {
+      setDownloadFeedback(
+        'No direct HTTPS PDF URL attached. Use "Import File from Device" inside Telegram Lessons or open the Telegram post.'
+      );
+      setTimeout(() => setDownloadFeedback(null), 4500);
+      return;
+    }
+
     setIsDownloading(true);
     setDownloadFeedback(null);
     try {
-      const res = await storageService.downloadAndVerify(
-        pdfStoragePath,
-        pdfFilename,
-        'lesson-pdfs',
-        undefined,
-        lesson?.id
-      );
-      if (res.success) {
-        setIsDownloaded(true);
-        setDownloadFeedback('PDF downloaded and verified successfully for offline reading.');
+      const res = await downloadQueueService.enqueueDownload({
+        itemType: savedTg.resourceType === 'book' ? 'book' : 'pdf',
+        itemId: lesson?.id || savedTg.id,
+        title: savedTg.title,
+        author: savedTg.teacherName,
+        mediaType: 'pdf',
+        sourceUrl: savedTg.mediaUrl,
+        filename: pdfFilename,
+      });
+      if (res.queued) {
+        setDownloadFeedback('PDF queued for download & verification in Downloads.');
       } else {
-        setDownloadFeedback(`Download failed: ${res.error}`);
+        setDownloadFeedback(res.error || 'Could not queue PDF download.');
       }
     } finally {
       setIsDownloading(false);
@@ -81,19 +114,38 @@ export default function PdfViewerScreen() {
   };
 
   const handleOpenNativePdf = async () => {
-    const res = await storageService.openPdf(pdfStoragePath, pdfFilename);
+    const res = await storageService.openLocalPdfFile(
+      relativePdfPath,
+      pdfFilename,
+      lesson?.titleEn || 'Kitab PDF'
+    );
     if (!res.success) {
-      setDownloadFeedback(res.error || 'Could not open document.');
+      setDownloadFeedback(res.error || 'Could not open PDF document.');
       setTimeout(() => setDownloadFeedback(null), 3500);
     }
   };
 
   const handleDeletePdf = async () => {
-    await storageService.removeDownloadedMedia(pdfFilename);
+    await storageService.removeDownloadedMedia(pdfFilename, relativePdfPath);
+    if (lesson) {
+      await telegramLessonService.updateDownloadState(lesson.id, {
+        downloadStatus: 'none',
+        localPdfRelativePath: undefined,
+        downloadProgress: 0,
+      });
+    }
     setIsDownloaded(false);
     setDownloadFeedback('Downloaded PDF removed from local device storage.');
     setTimeout(() => setDownloadFeedback(null), 3000);
   };
+
+  if (!isLoaded) {
+    return (
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: Palette.warmCream, justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color={Palette.forestGreen} />
+      </SafeAreaView>
+    );
+  }
 
   if (!lesson) {
     return (
@@ -295,7 +347,9 @@ export default function PdfViewerScreen() {
           {/* Document Cover Header */}
           <View style={styles.docHeader}>
             <View style={styles.docBadge}>
-              <Text style={styles.docBadgeText}>STUDY NOTE TRANSCRIPT • {t('sampleBadge')}</Text>
+              <Text style={styles.docBadgeText}>
+                {t('kitabPdfTab').toUpperCase()} • {isDownloaded ? t('downloadedBadge').toUpperCase() : t('notDownloadedBadge').toUpperCase()}
+              </Text>
             </View>
             <Text style={[styles.docMainTitle, { color: themeColors.text }]}>{title}</Text>
             <Text style={[styles.docAuthor, { color: themeColors.muted }]}>
@@ -305,17 +359,19 @@ export default function PdfViewerScreen() {
           </View>
 
           {/* Scriptural Excerpt in Arabic */}
-          <View style={[styles.scriptureContainer, { backgroundColor: themeColors.scriptureBg }]}>
-            <Text style={styles.scriptureTag}>{t('originalArabicText')}</Text>
-            <Text
-              style={[
-                styles.arabicScripture,
-                { fontSize: Typography.fontSizes.base + fontSizeOffset + 2 },
-              ]}
-            >
-              {lesson.transcriptAr}
-            </Text>
-          </View>
+          {Boolean(lesson.transcriptAr?.trim()) && (
+            <View style={[styles.scriptureContainer, { backgroundColor: themeColors.scriptureBg }]}>
+              <Text style={styles.scriptureTag}>{t('originalArabicText')}</Text>
+              <Text
+                style={[
+                  styles.arabicScripture,
+                  { fontSize: Typography.fontSizes.base + fontSizeOffset + 2 },
+                ]}
+              >
+                {lesson.transcriptAr}
+              </Text>
+            </View>
+          )}
 
           {/* Commentary & Translation */}
           <View style={styles.commentarySection}>
@@ -387,10 +443,10 @@ export default function PdfViewerScreen() {
             style={styles.telegramBtn}
             onPress={() => openTelegramPost(lesson.telegramPostUrl)}
             accessibilityRole="button"
-            accessibilityLabel={t('openTelegram')}
+            accessibilityLabel={t('viewOriginalTelegramPost')}
           >
             <Ionicons name="paper-plane" size={18} color={Palette.white} />
-            <Text style={styles.telegramBtnText}>{t('openTelegram')}</Text>
+            <Text style={styles.telegramBtnText}>{t('viewOriginalTelegramPost')}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

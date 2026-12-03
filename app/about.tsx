@@ -100,7 +100,7 @@ export default function AboutScreen() {
           <View style={styles.specDivider} />
           <View style={styles.specRow}>
             <Text style={styles.specLabel}>Version</Text>
-            <Text style={styles.specValue}>2.0.0 (Mobile UI Phase 2)</Text>
+            <Text style={styles.specValue}>4.0.0 (Local-Only Offline)</Text>
           </View>
           <View style={styles.specDivider} />
           <View style={styles.specRow}>
@@ -110,7 +110,7 @@ export default function AboutScreen() {
           <View style={styles.specDivider} />
           <View style={styles.specRow}>
             <Text style={styles.specLabel}>Engine</Text>
-            <Text style={styles.specValue}>Expo SDK 58 • React Native 0.88</Text>
+            <Text style={styles.specValue}>Expo SDK 58 • Local Manifest • FileSystem</Text>
           </View>
           <View style={styles.specDivider} />
           <View style={styles.specRow}>
@@ -121,7 +121,7 @@ export default function AboutScreen() {
 
         {/* Copyright */}
         <Text style={styles.copyrightText}>
-          Durus — Noor Al-Huda © 2026. Dedicated to spreading authentic knowledge for Allah's sake.
+          Durus — Noor Al-Huda © 2026. Dedicated to spreading authentic knowledge for Allah&apos;s sake.
         </Text>
       </ScrollView>
     </SafeAreaView>

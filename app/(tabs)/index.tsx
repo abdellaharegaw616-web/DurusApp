@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -9,27 +9,25 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
-import { BrandLogo } from '@/components/BrandLogo';
+import { AppHeader } from '@/components/AppHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { CategoryChip } from '@/components/CategoryChip';
 import { LessonCard } from '@/components/LessonCard';
 import { SectionHeader } from '@/components/SectionHeader';
 import { TelegramBanner } from '@/components/TelegramBanner';
-import { EmptyView, ErrorView } from '@/components/StateViews';
+import { EmptyView } from '@/components/StateViews';
 
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { categoryService } from '@/services/categoryService';
 import { lessonService } from '@/services/lessonService';
-import { isSupabaseConfigured } from '@/services/supabase';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { usePlayer } from '@/context/PlayerContext';
 import { Category, Lesson } from '@/types';
-import { openOfficialTelegram } from '@/utils/openTelegram';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -38,46 +36,43 @@ export default function HomeScreen() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [categories, setCategories] = useState<Category[]>(categoryService.getAllCategories());
-  const [featuredLessons, setFeaturedLessons] = useState<Lesson[]>(lessonService.getFeaturedLessons());
-  const [isLoading, setIsLoading] = useState(false);
+  const [featuredLessons, setFeaturedLessons] = useState<Lesson[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [backendError, setBackendError] = useState<string | null>(null);
-
-  const configured = isSupabaseConfigured();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    setBackendError(null);
     try {
       const [catResult, lessonResult] = await Promise.all([
         categoryService.fetchCategories(),
         lessonService.fetchPublishedLessons(),
       ]);
 
+      setLoadError(
+        catResult.error || lessonResult.error || null
+      );
+
       if (catResult.categories.length > 0) {
         setCategories(catResult.categories);
       }
-      if (catResult.error) {
-        setBackendError(catResult.error);
-      }
 
-      if (lessonResult.lessons.length > 0) {
-        setFeaturedLessons(lessonResult.lessons.filter((l) => l.isFeatured || true).slice(0, 5));
-      } else if (lessonResult.isFromSupabase && !lessonResult.error) {
-        // Authentic empty state from Supabase
-        setFeaturedLessons([]);
-      }
-      if (lessonResult.error && !catResult.error) {
-        setBackendError(lessonResult.error);
-      }
+      setFeaturedLessons(lessonResult.lessons.slice(0, 6));
     } catch (err: any) {
-      setBackendError(err?.message || 'Failed to fetch backend data');
+      setLoadError(err?.message || 'Failed to load local catalog');
     }
   }, []);
 
-  useEffect(() => {
-    setIsLoading(true);
-    loadData().finally(() => setIsLoading(false));
-  }, [loadData]);
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      loadData().finally(() => {
+        if (mounted) setIsLoading(false);
+      });
+      return () => {
+        mounted = false;
+      };
+    }, [loadData])
+  );
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -111,6 +106,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
+      <AppHeader />
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -123,52 +119,17 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Top Header */}
-        <View style={styles.header}>
-          <BrandLogo size={42} />
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={openOfficialTelegram}
-              style={styles.telegramIconBtn}
-              accessibilityLabel="Open Telegram Channel"
-              accessibilityRole="button"
-            >
-              <Ionicons name="paper-plane" size={18} color={Palette.forestGreen} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => router.push('/modal')}
-              style={styles.notificationBtn}
-              accessibilityLabel="Information modal"
-              accessibilityRole="button"
-            >
-              <Ionicons name="information-circle-outline" size={20} color={Palette.darkText} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Backend Environment Indicator Badge */}
+        {/* Local-Only Telegram Source Indicator Badge */}
         <View style={styles.envBanner}>
-          <View
-            style={[
-              styles.envDot,
-              { backgroundColor: configured ? '#16A34A' : '#D97706' },
-            ]}
-          />
-          <Text style={styles.envBannerText}>
-            {configured
-              ? 'Supabase Backend Connected • Row Level Security Active'
-              : 'Demo Mode (Sample Lessons) • Supabase unconfigured in .env'}
-          </Text>
+          <View style={[styles.envDot, { backgroundColor: '#16A34A' }]} />
+          <Text style={styles.envBannerText}>{t('localOnlyStatus')}</Text>
         </View>
 
-        {/* Backend Warning if Network Error */}
-        {backendError && (
+        {/* Local Storage Warning if Error */}
+        {loadError && (
           <View style={styles.errorBanner}>
             <Ionicons name="warning-outline" size={16} color="#DC2626" />
-            <Text style={styles.errorBannerText}>{backendError}</Text>
+            <Text style={styles.errorBannerText}>{loadError}</Text>
           </View>
         )}
 
@@ -285,10 +246,11 @@ export default function HomeScreen() {
           </View>
         ) : featuredLessons.length === 0 ? (
           <EmptyView
-            title="No Published Lessons Yet"
-            subtitle="There are currently no published lessons in the connected database."
-            onAction={loadData}
-            actionTitle="Refresh"
+            icon="paper-plane-outline"
+            title={t('telegramLessonsTitle')}
+            subtitle={t('telegramLessonsCardSub')}
+            onAction={() => router.push('/telegram-lessons' as any)}
+            actionTitle={t('addTelegramLesson')}
           />
         ) : (
           <View style={styles.featuredList}>
@@ -310,11 +272,11 @@ export default function HomeScreen() {
         {/* Telegram Community Banner */}
         <TelegramBanner compact={false} />
 
-        {/* Sample Disclaimer Footer */}
+        {/* Local Storage Notice Footer */}
         <View style={styles.sampleDisclaimer}>
           <Ionicons name="information-circle-outline" size={16} color={Palette.mutedText} />
           <Text style={styles.sampleDisclaimerText}>
-            {configured ? 'Durus Production v3.0 • Supabase PostgreSQL' : `${t('sampleNotice')} • Durus v3.0`}
+            {t('localOnlyStatus')} • https://t.me/Mehabetu_aselefyah
           </Text>
         </View>
       </ScrollView>

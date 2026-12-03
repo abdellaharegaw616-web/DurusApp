@@ -38,6 +38,7 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+.tmp-test-build/
 
 # generated native folders
 /ios

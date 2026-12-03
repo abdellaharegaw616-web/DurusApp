@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -8,7 +9,7 @@ import {
   Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -20,9 +21,13 @@ import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { lessonService } from '@/services/lessonService';
 import { progressService, ListeningProgress, ReadingProgress } from '@/services/progressService';
+import { storageService } from '@/services/storageService';
+import { telegramLessonService } from '@/services/telegramLessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { usePlayer } from '@/context/PlayerContext';
+import { Lesson } from '@/types';
+import { SavedTelegramLesson } from '@/types/telegramLesson';
 import { openTelegramPost, OFFICIAL_TELEGRAM_URL } from '@/utils/openTelegram';
 
 export default function LessonDetailsScreen() {
@@ -30,19 +35,63 @@ export default function LessonDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, language } = useLanguage();
   const { isBookmarked, toggleBookmark } = useBookmarks();
-  const { playLesson, currentLesson, isPlaying, togglePlayPause } = usePlayer();
+  const { playLesson, currentLesson, isPlaying } = usePlayer();
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [listeningProgress, setListeningProgress] = useState<ListeningProgress | null>(null);
   const [readingProgress, setReadingProgress] = useState<ReadingProgress | null>(null);
+  const [lesson, setLesson] = useState<Lesson | null>(null);
+  const [savedTg, setSavedTg] = useState<SavedTelegramLesson | null>(null);
+  const [relatedLessons, setRelatedLessons] = useState<Lesson[]>([]);
+  const [isLoaded, setIsLoaded] = useState(false);
 
-  const lesson = lessonService.getLessonById(id || '');
-
-  React.useEffect(() => {
-    if (lesson?.id) {
-      progressService.getListeningProgress(lesson.id).then(setListeningProgress);
-      progressService.getReadingProgress(lesson.id).then(setReadingProgress);
+  const loadLessonData = useCallback(async () => {
+    const lessonId = id || '';
+    try {
+      const [loadedLesson, tg, allLessons] = await Promise.all([
+        lessonService.getLessonByIdAsync(lessonId),
+        telegramLessonService.getLessonById(lessonId),
+        lessonService.getAllLessonsAsync(),
+      ]);
+      setLesson(loadedLesson);
+      setSavedTg(tg);
+      if (loadedLesson) {
+        const related = allLessons
+          .filter(
+            (item) =>
+              item.id !== loadedLesson.id &&
+              (item.categoryKey === loadedLesson.categoryKey ||
+                (loadedLesson.silsilaId && item.silsilaId === loadedLesson.silsilaId))
+          )
+          .slice(0, 2);
+        setRelatedLessons(related);
+        const [lp, rp] = await Promise.all([
+          progressService.getListeningProgress(loadedLesson.id),
+          progressService.getReadingProgress(loadedLesson.id),
+        ]);
+        setListeningProgress(lp);
+        setReadingProgress(rp);
+      }
+    } finally {
+      setIsLoaded(true);
     }
-  }, [lesson?.id]);
+  }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadLessonData();
+    }, [loadLessonData])
+  );
+
+  if (!isLoaded) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="dark" />
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <ActivityIndicator size="large" color={Palette.forestGreen} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (!lesson) {
     return (
@@ -55,7 +104,7 @@ export default function LessonDetailsScreen() {
         </View>
         <ErrorView
           title="Lesson Not Found"
-          message="The requested lesson does not exist or may have been moved."
+          message="The requested lesson does not exist in your local catalog."
           onRetry={() => router.push('/(tabs)/browse')}
         />
       </SafeAreaView>
@@ -64,7 +113,13 @@ export default function LessonDetailsScreen() {
 
   const bookmarked = isBookmarked(lesson.id);
   const isCurrentlyPlaying = currentLesson?.id === lesson.id && isPlaying;
-  const relatedLessons = lessonService.getRelatedLessons(lesson.id, 2);
+  const isDownloadedOffline = Boolean(
+    lesson.localAudioPath ||
+      lesson.localPdfPath ||
+      savedTg?.localAudioRelativePath ||
+      savedTg?.localPdfRelativePath ||
+      savedTg?.downloadStatus === 'downloaded'
+  );
 
   const title =
     language === 'ar'
@@ -179,7 +234,9 @@ export default function LessonDetailsScreen() {
             <Ionicons name="book" size={54} color={Palette.gold} />
           </View>
           <View style={styles.sampleBadge}>
-            <Text style={styles.sampleBadgeText}>{t('sampleBadge')}</Text>
+            <Text style={styles.sampleBadgeText}>
+              {isDownloadedOffline ? t('downloadedBadge') : t('notDownloadedBadge')}
+            </Text>
           </View>
           <View style={styles.durationBadge}>
             <Ionicons name="time-outline" size={12} color={Palette.white} />
@@ -253,21 +310,30 @@ export default function LessonDetailsScreen() {
 
           {lesson.media.hasPdf && (
             <Button
-              title={t('openPdfViewer')}
+              title={
+                lesson.localPdfPath || savedTg?.localPdfRelativePath
+                  ? t('openOfflinePdfBtn')
+                  : t('openPdfViewer')
+              }
               variant="secondary"
               icon="document-text-outline"
-              onPress={() =>
+              onPress={async () => {
+                const rel = lesson.localPdfPath || savedTg?.localPdfRelativePath;
+                if (rel) {
+                  const res = await storageService.openLocalPdfFile(rel, undefined, title);
+                  if (res.success) return;
+                }
                 router.push({
                   pathname: '/pdf/[id]',
                   params: { id: lesson.id },
-                })
-              }
+                });
+              }}
               style={styles.secondaryMediaBtn}
             />
           )}
 
           <Button
-            title={t('openTelegram')}
+            title={t('viewOriginalTelegramPost')}
             variant="telegram"
             icon="paper-plane"
             onPress={() => openTelegramPost(lesson.telegramPostUrl)}
@@ -289,21 +355,25 @@ export default function LessonDetailsScreen() {
         {/* About This Lesson Section */}
         <View style={styles.aboutCard}>
           <Text style={styles.aboutTitle}>{t('aboutLesson')}</Text>
-          <Text style={styles.aboutDescription}>{description}</Text>
+          <Text style={styles.aboutDescription}>
+            {description || 'Saved from @Mehabetu_aselefyah for offline study.'}
+          </Text>
 
           {/* Scriptural Excerpt Quote Box */}
-          <View style={styles.scriptureBox}>
-            <Text style={styles.scriptureTitle}>{t('originalArabicText')}</Text>
-            <Text style={styles.scriptureText}>{lesson.transcriptAr.slice(0, 180)}...</Text>
-          </View>
+          {Boolean(lesson.transcriptAr?.trim()) && (
+            <View style={styles.scriptureBox}>
+              <Text style={styles.scriptureTitle}>{t('originalArabicText')}</Text>
+              <Text style={styles.scriptureText}>{lesson.transcriptAr.slice(0, 180)}</Text>
+            </View>
+          )}
 
           <View style={styles.aboutDivider} />
           <Text style={styles.telegramHint}>
-            To access verified audio files, study materials, and submit questions, visit the official channel:
+            {t('viewOriginalTelegramPost')}:
           </Text>
           <TouchableOpacity onPress={() => openTelegramPost(lesson.telegramPostUrl)} style={styles.telegramLinkWrap}>
             <Ionicons name="paper-plane" size={16} color="#229ED9" />
-            <Text style={styles.telegramLink}>{OFFICIAL_TELEGRAM_URL}</Text>
+            <Text style={styles.telegramLink}>{lesson.telegramPostUrl || OFFICIAL_TELEGRAM_URL}</Text>
           </TouchableOpacity>
         </View>
 

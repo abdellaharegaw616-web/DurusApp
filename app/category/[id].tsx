@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -18,9 +18,10 @@ import { EmptyView, ErrorView } from '@/components/StateViews';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { categoryService } from '@/services/categoryService';
-import { lessonService } from '@/services/lessonService';
+import { lessonService, mapTelegramLessonToLesson } from '@/services/lessonService';
+import { telegramLessonService } from '@/services/telegramLessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
-import { SortOption } from '@/types';
+import { Lesson, SortOption, Teacher } from '@/types';
 
 export default function CategoryDetailsScreen() {
   const router = useRouter();
@@ -28,21 +29,43 @@ export default function CategoryDetailsScreen() {
   const { t, language } = useLanguage();
   const [sortOption, setSortOption] = useState<SortOption>('order_asc');
   const [selectedTeacher, setSelectedTeacher] = useState<string>('all');
+  const [allLessons, setAllLessons] = useState<Lesson[]>([]);
+
+  useFocusEffect(
+    useCallback(() => {
+      telegramLessonService
+        .loadLessons()
+        .then((saved) => setAllLessons(saved.map(mapTelegramLessonToLesson)))
+        .catch(() => {});
+    }, [])
+  );
 
   const category = useMemo(() => {
     return categoryService.getCategoryByKey(id || '');
   }, [id]);
 
-  const teachers = lessonService.getAllTeachers();
+  const categoryLessonsRaw = useMemo(() => {
+    if (!category) return [];
+    return allLessons.filter((l) => l.categoryKey === category.key);
+  }, [allLessons, category]);
+
+  const teachers = useMemo<Teacher[]>(() => {
+    const map = new Map<string, Teacher>();
+    for (const l of categoryLessonsRaw) {
+      if (!map.has(l.teacherId)) {
+        map.set(l.teacherId, l.teacher);
+      }
+    }
+    return Array.from(map.values());
+  }, [categoryLessonsRaw]);
 
   const lessons = useMemo(() => {
-    if (!category) return [];
-    return lessonService.getLessonsByCategory(
-      category.key,
-      sortOption,
-      selectedTeacher
-    );
-  }, [category, sortOption, selectedTeacher]);
+    const filtered =
+      selectedTeacher === 'all'
+        ? categoryLessonsRaw
+        : categoryLessonsRaw.filter((l) => l.teacherId === selectedTeacher);
+    return lessonService.sortLessons(filtered, sortOption);
+  }, [categoryLessonsRaw, sortOption, selectedTeacher]);
 
   if (!category) {
     return (
@@ -213,11 +236,11 @@ export default function CategoryDetailsScreen() {
         <View style={styles.lessonsContainer}>
           {lessons.length === 0 ? (
             <EmptyView
-              icon="book-outline"
+              icon="paper-plane-outline"
               title={t('noLessonsFound')}
-              subtitle="More audio and PDF lessons will be added to this category."
-              actionTitle="Browse Other Categories"
-              onAction={() => router.push('/(tabs)/browse')}
+              subtitle="Save lessons, kitab PDFs, and audio from https://t.me/Mehabetu_aselefyah in Telegram Lessons."
+              actionTitle={t('addTelegramLesson')}
+              onAction={() => router.push('/telegram-lessons' as any)}
             />
           ) : (
             lessons.map((lesson) => (

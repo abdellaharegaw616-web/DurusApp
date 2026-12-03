@@ -2,12 +2,15 @@ export type SupportedLanguage = 'en' | 'ar' | 'am';
 
 export type CategoryKey =
   | 'aqeedah'
-  | 'tawheed'
-  | 'fiqh'
-  | 'hadith'
+  | 'manhaj'
   | 'tafsir'
+  | 'hadith'
+  | 'fiqh'
   | 'seerah'
-  | 'manners';
+  | 'tazkiyah'
+  | 'quran_tajweed'
+  | 'arabic'
+  | 'islamic_history';
 
 export interface Category {
   id: string;
@@ -47,6 +50,7 @@ export interface MediaAvailability {
 export interface Lesson {
   id: string;
   orderIndex?: number;
+  silsilaId?: string;
   seriesName?: string;
   titleEn: string;
   titleAr: string;
@@ -66,14 +70,32 @@ export interface Lesson {
   transcriptAr: string;
   transcriptAm: string;
   telegramPostUrl: string;
-  isSample: true;
+  localAudioPath?: string;
+  localPdfPath?: string;
+  isSample?: boolean;
   isFeatured?: boolean;
 }
 
-// Backward compatibility alias for Phase 1
 export type SampleLesson = Lesson;
 
 export type SortOption = 'newest' | 'order_asc' | 'duration' | 'title_asc' | 'title_desc';
+
+export interface Silsila {
+  id: string;
+  titleEn: string;
+  titleAr: string;
+  titleAm: string;
+  teacherName: string;
+  categoryKey: CategoryKey;
+  descriptionEn: string;
+  descriptionAr: string;
+  descriptionAm: string;
+  telegramPostUrl: string;
+  kitabPdfRelativePath?: string;
+  kitabPdfUrl?: string;
+  totalLessons: number;
+  createdAt: string;
+}
 
 export interface DownloadItem {
   id: string;
@@ -82,7 +104,7 @@ export interface DownloadItem {
   teacher: string;
   type: 'audio' | 'pdf';
   fileSize: string;
-  progress: number; // 0 to 1
+  progress: number;
   status: 'completed' | 'downloading' | 'paused' | 'error';
   localUri?: string;
 }

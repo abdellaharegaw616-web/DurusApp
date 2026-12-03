@@ -1,134 +1,192 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
   Alert,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { Paths } from 'expo-file-system';
 
+import { AppHeader } from '@/components/AppHeader';
+import { Button } from '@/components/Button';
 import { EmptyView } from '@/components/StateViews';
 import { TelegramBanner } from '@/components/TelegramBanner';
 import { Palette } from '@/constants/Colors';
-import { Typography, Spacing } from '@/constants/Theme';
+import { Spacing, Typography } from '@/constants/Theme';
+import { usePlayer } from '@/context/PlayerContext';
 import { useLanguage } from '@/i18n/LanguageContext';
-import { Paths } from 'expo-file-system';
-import { storageService } from '@/services/storageService';
-import { sqliteService } from '@/services/database/sqliteService';
-import { lessonService } from '@/services/lessonService';
+import { DownloadJobRecord, downloadQueueService } from '@/services/downloadQueueService';
+import { localManifestService } from '@/services/localManifestService';
+import { localMediaStorage } from '@/services/localMediaStorage';
+import { telegramLessonService } from '@/services/telegramLessonService';
+import { telegramMediaService } from '@/services/telegramMediaService';
+import { SavedTelegramLesson } from '@/types/telegramLesson';
+import { openTelegramPost } from '@/utils/openTelegram';
 
-interface ActiveDownloadItem {
-  id: string;
-  lessonId: string;
-  type: 'audio' | 'pdf';
-  filename: string;
-  title: string;
-  teacher: string;
-  fileSize: string;
-  status: 'completed' | 'failed' | 'interrupted';
+type DownloadFilter = 'all' | 'audio' | 'pdf' | 'queue';
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '0.0 MB';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export default function DownloadsScreen() {
   const router = useRouter();
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
+  const { currentLesson, isPlaying, playLocalAudioLesson } = usePlayer();
 
-  const [downloadItems, setDownloadItems] = useState<ActiveDownloadItem[]>([]);
-  const [totalUsedMb, setTotalUsedMb] = useState<string>('0.0 MB');
-  const [filterType, setFilterType] = useState<'all' | 'audio' | 'pdf'>('all');
+  const [lessons, setLessons] = useState<SavedTelegramLesson[]>([]);
+  const [queueJobs, setQueueJobs] = useState<DownloadJobRecord[]>([]);
+  const [totalUsedLabel, setTotalUsedLabel] = useState<string>('0.0 MB');
+  const [filterType, setFilterType] = useState<DownloadFilter>('all');
 
-  const loadDownloads = useCallback(async () => {
-    const verified = await storageService.getVerifiedDownloads();
-    setTotalUsedMb(verified.totalMb);
+  const [manifestModalVisible, setManifestModalVisible] = useState(false);
+  const [manifestJsonInput, setManifestJsonInput] = useState('');
+  const [manifestFeedback, setManifestFeedback] = useState<string | null>(null);
 
-    const items: ActiveDownloadItem[] = verified.records.map((r) => {
-      const lesson = lessonService.getLessonById(r.lesson_id);
-      const title = lesson
-        ? language === 'ar'
-          ? lesson.titleAr
-          : language === 'am'
-          ? lesson.titleAm
-          : lesson.titleEn
-        : r.filename;
+  const loadAll = useCallback(async () => {
+    const [tgLessons, jobs] = await Promise.all([
+      telegramLessonService.reconcileMissingDownloads((l) =>
+        telegramMediaService.hasVerifiedLessonFile(l)
+      ),
+      downloadQueueService.loadJobs(),
+    ]);
+    setLessons(tgLessons);
+    setQueueJobs(jobs);
+    const totalBytes = localMediaStorage.getTotalLocalMediaBytes();
+    setTotalUsedLabel(formatBytes(totalBytes));
+  }, []);
 
-      const teacher = lesson
-        ? language === 'ar'
-          ? lesson.teacher.nameAr
-          : language === 'am'
-          ? lesson.teacher.nameAm
-          : lesson.teacher.nameEn
-        : 'Ustaz Abu Juweyriyaa';
-
-      return {
-        id: r.id,
-        lessonId: r.lesson_id,
-        type: r.media_type,
-        filename: r.filename,
-        title,
-        teacher,
-        fileSize: r.fileSizeMb || 'Verified',
-        status: r.status,
-      };
+  useEffect(() => {
+    const unsub = downloadQueueService.subscribe((jobs) => {
+      setQueueJobs(jobs);
     });
-
-    setDownloadItems(items);
-  }, [language]);
+    return unsub;
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadDownloads();
-    }, [loadDownloads])
+      loadAll();
+    }, [loadAll])
   );
-
-  const filteredItems = downloadItems.filter((item) => {
-    if (filterType === 'all') return true;
-    return item.type === filterType;
-  });
 
   const availableGb = Paths.availableDiskSpace
     ? (Paths.availableDiskSpace / (1024 * 1024 * 1024)).toFixed(1)
-    : '24.5';
+    : 'N/A';
 
-  const handleDelete = (filename: string, title: string) => {
+  const downloadedItems = lessons.filter((l) => l.downloadStatus === 'downloaded');
+  const pendingTelegramDownloads = lessons.filter(
+    (l) =>
+      l.downloadStatus !== 'downloaded' &&
+      (Boolean(l.mediaUrl) || l.downloadStatus === 'failed' || l.downloadStatus === 'downloading')
+  );
+  const activeQueueJobs = queueJobs.filter((j) => j.status !== 'completed');
+
+  const filteredDownloaded = downloadedItems.filter((item) => {
+    if (filterType === 'all') return true;
+    if (filterType === 'audio') return item.resourceType === 'audio';
+    if (filterType === 'pdf') return item.resourceType === 'pdf' || item.resourceType === 'book';
+    return false;
+  });
+
+  const handleDeleteDownloaded = (item: SavedTelegramLesson) => {
+    if (isPlaying && currentLesson?.id === item.id) {
+      Alert.alert(
+        t('errorTitle'),
+        'This audio file is currently playing. Pause or close the player before removing it.'
+      );
+      return;
+    }
+
+    const isBook = item.resourceType === 'book';
     Alert.alert(
-      t('deleteFile'),
-      `Delete "${title}" from device storage?`,
+      isBook ? t('removeBookTitle') : t('removeDownloadConfirmTitle'),
+      isBook ? t('removeBookConfirm') : t('removeDownloadConfirmMsg'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('cancelBtn'), style: 'cancel' },
         {
           text: t('deleteFile'),
           style: 'destructive',
           onPress: async () => {
-            await storageService.removeDownloadedMedia(filename);
-            await loadDownloads();
+            await telegramMediaService.deleteLessonFile(item);
+            await telegramLessonService.updateDownloadState(item.id, {
+              downloadStatus: 'none',
+              downloadProgress: 0,
+              localAudioRelativePath: undefined,
+              localPdfRelativePath: undefined,
+              localFilename: undefined,
+              fileSizeBytes: undefined,
+              downloadedAt: undefined,
+            });
+            const all = await telegramLessonService.loadLessons();
+            await localManifestService.syncManifestWithSavedLessons(all);
+            await loadAll();
           },
         },
       ]
     );
   };
 
-  const handleClearOrdinaryCache = () => {
+  const handleOpenDownloaded = async (item: SavedTelegramLesson) => {
+    if (item.resourceType === 'audio') {
+      const verified = await telegramMediaService.verifyLessonMedia(item);
+      if (!verified.exists || !verified.uri) {
+        await loadAll();
+        Alert.alert(t('notDownloadedBadge'), 'Audio file is missing from persistent storage.');
+        return;
+      }
+      await playLocalAudioLesson(item, verified.uri);
+      return;
+    }
+
+    const res = await telegramMediaService.openLocalPdf(item);
+    if (!res.success) {
+      await loadAll();
+      Alert.alert(t('notDownloadedBadge'), res.error || 'Could not open PDF.');
+    }
+  };
+
+  const handleDownloadTelegramItem = async (item: SavedTelegramLesson) => {
+    if (!item.mediaUrl) return;
+    const ext = item.resourceType === 'audio' ? 'mp3' : 'pdf';
+    const res = await downloadQueueService.enqueueDownload({
+      itemType: item.resourceType === 'book' ? 'book' : item.resourceType === 'pdf' ? 'pdf' : 'audio',
+      itemId: item.id,
+      bookId: item.silsilaId,
+      title: item.title,
+      author: item.teacherName,
+      mediaType: item.resourceType === 'audio' ? 'audio' : 'pdf',
+      sourceUrl: item.mediaUrl,
+      filename: `${item.id}.${ext}`,
+    });
+    if (!res.queued && res.error) {
+      Alert.alert(t('errorTitle'), res.error);
+    }
+    await loadAll();
+  };
+
+  const handleImportManifest = async () => {
+    setManifestFeedback(null);
+    const res = await localManifestService.importManifestJson(manifestJsonInput);
+    if (!res.success) {
+      setManifestFeedback(res.errors.join('\n'));
+      return;
+    }
+    setManifestModalVisible(false);
+    setManifestJsonInput('');
+    await loadAll();
     Alert.alert(
-      'Clear App Cache',
-      'Purge cached lesson metadata? Your verified offline downloads and bookmarks will be safely preserved.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear Cache',
-          style: 'destructive',
-          onPress: () => {
-            sqliteService.clearOrdinaryCache();
-            Alert.alert(
-              'Cache Purged',
-              'Lesson metadata cache cleared. All offline media files and saved bookmarks remain intact.'
-            );
-          },
-        },
-      ]
+      t('importManifestBtn'),
+      `Imported ${res.importedCount} verified lesson(s) into local manifest.`
     );
   };
 
@@ -136,30 +194,32 @@ export default function DownloadsScreen() {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       <View style={styles.container}>
-        {/* Header */}
+        <AppHeader onAddPress={() => router.push('/telegram-lessons' as any)} />
+
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>{t('downloadsHeader')}</Text>
             <Text style={styles.subtitle}>{t('downloadsSub')}</Text>
           </View>
           <TouchableOpacity
-            style={styles.cleanBtn}
-            onPress={handleClearOrdinaryCache}
-            accessibilityRole="button"
-            accessibilityLabel="Purge cache while preserving downloads"
+            style={styles.manifestBtn}
+            onPress={() => {
+              setManifestFeedback(null);
+              setManifestModalVisible(true);
+            }}
           >
-            <Ionicons name="sparkles-outline" size={16} color={Palette.forestGreen} />
-            <Text style={styles.cleanBtnText}>Purge Cache</Text>
+            <Ionicons name="code-slash-outline" size={15} color={Palette.forestGreen} />
+            <Text style={styles.manifestBtnText}>Manifest</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Device Storage Usage Bar */}
+        {/* Storage Usage Card */}
         <View style={styles.storageCard}>
           <View style={styles.storageHeaderRow}>
             <View style={styles.storageInfoLeft}>
               <Ionicons name="hardware-chip-outline" size={18} color={Palette.forestGreen} />
               <Text style={styles.storageLabel}>
-                {t('storageUsed')}: <Text style={styles.storageVal}>{totalUsedMb}</Text>
+                {t('storageUsed')}: <Text style={styles.storageVal}>{totalUsedLabel}</Text>
               </Text>
             </View>
             <Text style={styles.storageFree}>
@@ -167,24 +227,32 @@ export default function DownloadsScreen() {
             </Text>
           </View>
           <View style={styles.storageBarBg}>
-            <View style={styles.storageBarFill} />
+            <View
+              style={[
+                styles.storageBarFill,
+                { width: downloadedItems.length > 0 ? '25%' : '4%' },
+              ]}
+            />
           </View>
         </View>
 
         {/* Filter Chips */}
-        <View style={styles.filterRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+          style={styles.filterScroll}
+        >
           {[
             { key: 'all' as const, label: t('filterAll') },
             { key: 'audio' as const, label: t('filterAudio') },
             { key: 'pdf' as const, label: t('filterPdf') },
+            { key: 'queue' as const, label: `${t('queueTitle')} (${activeQueueJobs.length})` },
           ].map((f) => (
             <TouchableOpacity
               key={f.key}
               onPress={() => setFilterType(f.key)}
-              style={[
-                styles.filterChip,
-                filterType === f.key && styles.filterChipActive,
-              ]}
+              style={[styles.filterChip, filterType === f.key && styles.filterChipActive]}
             >
               <Text
                 style={[
@@ -196,104 +264,252 @@ export default function DownloadsScreen() {
               </Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
 
-        {/* Downloads List */}
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {filteredItems.length === 0 ? (
-            <EmptyView
-              icon="cloud-download-outline"
-              title={t('downloadEmptyTitle')}
-              subtitle={t('downloadEmptySub')}
-              actionTitle={t('browseLessonsBtn')}
-              onAction={() => router.push('/(tabs)/browse')}
-            />
-          ) : (
-            filteredItems.map((item) => {
-              const isAudio = item.type === 'audio';
-
-              return (
-                <View key={item.id} style={styles.downloadCard}>
-                  <View style={styles.cardHeaderRow}>
-                    <View style={styles.iconCircle}>
-                      <Ionicons
-                        name={isAudio ? 'headset' : 'document-text'}
-                        size={22}
-                        color={Palette.gold}
-                      />
-                    </View>
-
-                    <View style={styles.metaWrap}>
-                      <Text style={styles.itemTitle} numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                      <Text style={styles.itemTeacher}>
-                        {item.teacher} • {item.fileSize}
-                      </Text>
-                    </View>
-
-                    <TouchableOpacity
-                      onPress={() => handleDelete(item.filename, item.title)}
-                      style={styles.deleteBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${t('deleteFile')} ${item.title}`}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={Palette.mutedText} />
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Actions Bar */}
-                  <View style={styles.cardActionRow}>
-                    <TouchableOpacity
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        if (isAudio) {
-                          router.push({
-                            pathname: '/player/[id]',
-                            params: { id: item.lessonId },
-                          });
-                        } else {
-                          router.push({
-                            pathname: '/pdf/[id]',
-                            params: { id: item.lessonId },
-                          });
-                        }
-                      }}
-                      style={styles.openBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel={isAudio ? t('openAudioPlayer') : t('openPdfViewer')}
-                    >
-                      <Ionicons
-                        name={isAudio ? 'play-circle' : 'reader-outline'}
-                        size={16}
-                        color={Palette.forestGreen}
-                      />
-                      <Text style={styles.openBtnText}>
-                        {isAudio ? t('openAudioPlayer') : t('openPdfViewer')}
-                      </Text>
-                    </TouchableOpacity>
-
-                    <View style={styles.verifiedBadge}>
-                      <Ionicons name="shield-checkmark" size={12} color={Palette.forestGreen} />
-                      <Text style={styles.verifiedText}>Verified Offline</Text>
+          {/* Download Queue */}
+          {(filterType === 'all' || filterType === 'queue') && activeQueueJobs.length > 0 && (
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionHeading}>{t('queueTitle')}</Text>
+              {activeQueueJobs.map((job) => {
+                const pct =
+                  job.totalBytes > 0
+                    ? Math.round((job.downloadedBytes / job.totalBytes) * 100)
+                    : 0;
+                return (
+                  <View key={job.id} style={styles.downloadCard}>
+                    <Text style={styles.itemTitle}>{job.title}</Text>
+                    <Text style={styles.itemTeacher}>
+                      {job.status.toUpperCase()} • {formatBytes(job.downloadedBytes)} /{' '}
+                      {job.totalBytes > 0 ? formatBytes(job.totalBytes) : 'Unknown'}
+                    </Text>
+                    {job.status === 'downloading' && (
+                      <View style={styles.progressTrack}>
+                        <View
+                          style={[styles.progressFill, { width: `${Math.max(8, pct)}%` }]}
+                        />
+                      </View>
+                    )}
+                    {job.errorMessage && <Text style={styles.errorText}>{job.errorMessage}</Text>}
+                    <View style={styles.queueActionsRow}>
+                      {job.status === 'downloading' && (
+                        <TouchableOpacity
+                          onPress={() => downloadQueueService.pauseJob(job.id)}
+                          style={styles.smallActionBtn}
+                        >
+                          <Ionicons name="pause" size={14} color={Palette.forestGreen} />
+                          <Text style={styles.smallActionText}>{t('pauseDownload')}</Text>
+                        </TouchableOpacity>
+                      )}
+                      {(job.status === 'paused' ||
+                        job.status === 'interrupted' ||
+                        job.status === 'failed') && (
+                        <TouchableOpacity
+                          onPress={() => downloadQueueService.resumeOrRetryJob(job.id)}
+                          style={styles.smallActionBtn}
+                        >
+                          <Ionicons name="refresh" size={14} color={Palette.forestGreen} />
+                          <Text style={styles.smallActionText}>
+                            {job.status === 'failed'
+                              ? t('retryDownloadBtn')
+                              : t('resumeDownload')}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        onPress={() => downloadQueueService.cancelJob(job.id)}
+                        style={styles.smallDangerBtn}
+                      >
+                        <Ionicons name="close" size={14} color="#DC2626" />
+                        <Text style={styles.smallDangerText}>{t('cancelDownloadBtn')}</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
-                </View>
-              );
-            })
+                );
+              })}
+            </View>
           )}
 
-          {/* Phase 5 Guarantee Notice */}
+          {/* Pending Downloadable Items */}
+          {(filterType === 'all' || filterType === 'audio' || filterType === 'pdf') &&
+            pendingTelegramDownloads.length > 0 && (
+              <View style={styles.sectionBlock}>
+                <Text style={styles.sectionHeading}>{t('notDownloadedBadge')}</Text>
+                {pendingTelegramDownloads.map((item) => (
+                  <View key={item.id} style={styles.downloadCard}>
+                    <Text style={styles.itemTitle}>{item.title}</Text>
+                    {Boolean(item.teacherName) && (
+                      <Text style={styles.itemTeacher}>{item.teacherName}</Text>
+                    )}
+                    {item.downloadError && (
+                      <Text style={styles.errorText}>{item.downloadError}</Text>
+                    )}
+                    <View style={styles.cardActionRow}>
+                      {item.mediaUrl && (
+                        <TouchableOpacity
+                          onPress={() => handleDownloadTelegramItem(item)}
+                          style={styles.openBtn}
+                        >
+                          <Ionicons
+                            name={
+                              item.downloadStatus === 'failed'
+                                ? 'refresh'
+                                : 'cloud-download-outline'
+                            }
+                            size={16}
+                            color={Palette.forestGreen}
+                          />
+                          <Text style={styles.openBtnText}>
+                            {item.downloadStatus === 'failed'
+                              ? t('retryDownloadBtn')
+                              : t('downloadOfflineBtn')}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        onPress={() => openTelegramPost(item.telegramUrl)}
+                        style={styles.smallActionBtn}
+                      >
+                        <Ionicons
+                          name="paper-plane-outline"
+                          size={15}
+                          color={Palette.forestGreen}
+                        />
+                        <Text style={styles.smallActionText}>{t('viewOriginalTelegramPost')}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+
+          {/* Downloaded Verified Files */}
+          {(filterType === 'all' || filterType === 'audio' || filterType === 'pdf') && (
+            <View style={styles.sectionBlock}>
+              <Text style={styles.sectionHeading}>{t('downloadedBadge')}</Text>
+              {filteredDownloaded.length === 0 ? (
+                <EmptyView
+                  icon="cloud-download-outline"
+                  title={t('downloadEmptyTitle')}
+                  subtitle={t('downloadEmptySub')}
+                  actionTitle={t('addTelegramLesson')}
+                  onAction={() => router.push('/telegram-lessons' as any)}
+                />
+              ) : (
+                filteredDownloaded.map((item) => {
+                  const isAudio = item.resourceType === 'audio';
+                  return (
+                    <View key={item.id} style={styles.downloadCard}>
+                      <View style={styles.cardHeaderRow}>
+                        <View style={styles.iconCircle}>
+                          <Ionicons
+                            name={isAudio ? 'headset' : 'document-text'}
+                            size={20}
+                            color={Palette.gold}
+                          />
+                        </View>
+                        <View style={styles.metaWrap}>
+                          <Text style={styles.itemTitle} numberOfLines={1}>
+                            {item.title}
+                          </Text>
+                          <Text style={styles.itemTeacher}>
+                            {item.teacherName || '@Mehabetu_aselefyah'} •{' '}
+                            {formatBytes(item.fileSizeBytes)}
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => handleDeleteDownloaded(item)}
+                          style={styles.deleteBtn}
+                          accessibilityLabel={`${t('deleteFile')} ${item.title}`}
+                        >
+                          <Ionicons name="trash-outline" size={18} color="#DC2626" />
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={styles.cardActionRow}>
+                        <TouchableOpacity
+                          onPress={() => handleOpenDownloaded(item)}
+                          style={styles.openBtn}
+                        >
+                          <Ionicons
+                            name={isAudio ? 'play-circle' : 'reader-outline'}
+                            size={16}
+                            color={Palette.forestGreen}
+                          />
+                          <Text style={styles.openBtnText}>
+                            {isAudio ? t('playOfflineAudioBtn') : t('openOfflinePdfBtn')}
+                          </Text>
+                        </TouchableOpacity>
+                        <View style={styles.verifiedBadge}>
+                          <Ionicons
+                            name="shield-checkmark"
+                            size={12}
+                            color={Palette.forestGreen}
+                          />
+                          <Text style={styles.verifiedText}>{t('downloadedBadge')}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          )}
+
           <View style={styles.noticeBox}>
-            <Ionicons name="shield-checkmark-outline" size={16} color={Palette.forestGreen} />
-            <Text style={styles.noticeText}>
-              Verified SQLite records and local storage guarantee authentic offline playback even in airplane mode.
-            </Text>
+            <Ionicons name="information-circle-outline" size={16} color={Palette.forestGreen} />
+            <Text style={styles.noticeText}>{t('localRetentionNotice')}</Text>
           </View>
 
           <TelegramBanner compact={true} />
         </ScrollView>
       </View>
+
+      {/* JSON Manifest Import Modal */}
+      <Modal
+        visible={manifestModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setManifestModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{t('importManifestBtn')}</Text>
+            <Text style={styles.modalSub}>
+              Paste a validated local catalog manifest JSON referencing only https://t.me/Mehabetu_aselefyah and relative paths.
+            </Text>
+            <TextInput
+              style={styles.modalTextArea}
+              value={manifestJsonInput}
+              onChangeText={(txt) => {
+                setManifestJsonInput(txt);
+                setManifestFeedback(null);
+              }}
+              placeholder='{"manifestVersion":1,"officialChannelUrl":"https://t.me/Mehabetu_aselefyah","silsilas":[],"lessons":[]}'
+              placeholderTextColor="#9CA3AF"
+              multiline
+              textAlignVertical="top"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {manifestFeedback && <Text style={styles.errorText}>{manifestFeedback}</Text>}
+            <View style={styles.modalBtns}>
+              <Button
+                title={t('cancelBtn')}
+                variant="secondary"
+                onPress={() => setManifestModalVisible(false)}
+                style={styles.modalBtn}
+              />
+              <Button
+                title={t('importManifestBtn')}
+                variant="primary"
+                onPress={handleImportManifest}
+                style={styles.modalBtn}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -311,31 +527,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
     paddingBottom: Spacing.xs,
   },
   title: {
-    fontSize: Typography.fontSizes.xxl,
+    fontSize: Typography.fontSizes.xl,
     fontWeight: Typography.fontWeights.bold,
     color: Palette.forestGreen,
   },
   subtitle: {
-    fontSize: Typography.fontSizes.sm,
+    fontSize: Typography.fontSizes.xs + 1,
     color: Palette.mutedText,
     marginTop: 2,
   },
-  cleanBtn: {
+  manifestBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     backgroundColor: Palette.white,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: Spacing.chipRadius,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: Palette.border,
   },
-  cleanBtnText: {
+  manifestBtnText: {
     fontSize: Typography.fontSizes.xs,
     fontWeight: '700',
     color: Palette.forestGreen,
@@ -348,7 +563,7 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderRadius: Spacing.cardRadius,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: Palette.border,
   },
   storageHeaderRow: {
     flexDirection: 'row',
@@ -380,24 +595,25 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   storageBarFill: {
-    width: '18%',
     height: '100%',
     backgroundColor: Palette.forestGreen,
-    borderRadius: 3,
+  },
+  filterScroll: {
+    maxHeight: 46,
+    marginBottom: Spacing.sm,
   },
   filterRow: {
-    flexDirection: 'row',
     paddingHorizontal: Spacing.lg,
     gap: Spacing.sm,
-    marginBottom: Spacing.md,
+    alignItems: 'center',
   },
   filterChip: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: Spacing.chipRadius,
     backgroundColor: Palette.white,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: Palette.border,
   },
   filterChipActive: {
     backgroundColor: Palette.forestGreen,
@@ -416,22 +632,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.xxxl + 40,
   },
+  sectionBlock: {
+    marginBottom: Spacing.md,
+  },
+  sectionHeading: {
+    fontSize: Typography.fontSizes.base,
+    fontWeight: Typography.fontWeights.bold,
+    color: Palette.forestGreen,
+    marginBottom: Spacing.sm,
+  },
   downloadCard: {
     backgroundColor: Palette.white,
     borderRadius: Spacing.cardRadius,
     padding: Spacing.md,
     marginBottom: Spacing.md,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: Palette.border,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: Palette.forestGreen,
     alignItems: 'center',
     justifyContent: 'center',
@@ -451,6 +676,55 @@ const styles = StyleSheet.create({
     color: Palette.mutedText,
     marginTop: 2,
   },
+  progressTrack: {
+    height: 6,
+    backgroundColor: '#E5E7EB',
+    borderRadius: 3,
+    overflow: 'hidden',
+    marginTop: Spacing.sm,
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: Palette.forestGreen,
+  },
+  errorText: {
+    fontSize: Typography.fontSizes.xs,
+    color: '#DC2626',
+    marginTop: 6,
+  },
+  queueActionsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  smallActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.creamMuted,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  smallActionText: {
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: '700',
+    color: Palette.forestGreen,
+  },
+  smallDangerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  smallDangerText: {
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
   deleteBtn: {
     padding: 6,
   },
@@ -458,6 +732,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
     marginTop: Spacing.md,
     paddingTop: Spacing.sm,
     borderTopWidth: 1,
@@ -469,8 +745,8 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: '#E8F5E9',
     paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Spacing.buttonRadius - 4,
+    paddingVertical: 8,
+    borderRadius: Spacing.buttonRadius - 2,
   },
   openBtnText: {
     fontSize: Typography.fontSizes.xs,
@@ -503,5 +779,46 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSizes.xs,
     color: Palette.forestGreen,
     lineHeight: 18,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: Palette.white,
+    borderRadius: Spacing.cardRadius,
+    padding: Spacing.lg,
+  },
+  modalTitle: {
+    fontSize: Typography.fontSizes.lg,
+    fontWeight: Typography.fontWeights.bold,
+    color: Palette.forestGreen,
+    marginBottom: Spacing.xs,
+  },
+  modalSub: {
+    fontSize: Typography.fontSizes.xs + 1,
+    color: Palette.mutedText,
+    lineHeight: 18,
+    marginBottom: Spacing.md,
+  },
+  modalTextArea: {
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Spacing.buttonRadius,
+    padding: Spacing.md,
+    fontSize: Typography.fontSizes.xs + 1,
+    color: Palette.darkText,
+    minHeight: 140,
+    marginBottom: Spacing.sm,
+  },
+  modalBtns: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  modalBtn: {
+    flex: 1,
   },
 });

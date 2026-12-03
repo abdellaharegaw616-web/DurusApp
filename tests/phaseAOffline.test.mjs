@@ -1,0 +1,282 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import downloadQueueCore from '../.tmp-test-build/services/downloadQueueCore.js';
+import localManifestCore from '../.tmp-test-build/services/localManifestCore.js';
+import localProgressCore from '../.tmp-test-build/services/localProgressCore.js';
+import preferencesCore from '../.tmp-test-build/services/preferencesCore.js';
+import telegramLessonCore from '../.tmp-test-build/services/telegramLessonCore.js';
+
+const {
+  MAX_CONCURRENT_DOWNLOADS,
+  checkStorageCapacity,
+  findDuplicateDownload,
+  isLargeDownloadSize,
+  selectNextQueuedJobs,
+} = downloadQueueCore;
+
+const {
+  MANIFEST_VERSION,
+  createEmptyManifest,
+  isSafeRelativeLocalPath,
+  validateCatalogManifest,
+} = localManifestCore;
+
+const { createLocalProgressStore } = localProgressCore;
+const { createPreferencesService, DEFAULT_PREFERENCES } = preferencesCore;
+const { createTelegramLessonService, filterTelegramLessons } = telegramLessonCore;
+
+function createMemoryAdapter() {
+  const store = new Map();
+  return {
+    store,
+    async getItem(k) {
+      return store.has(k) ? store.get(k) : null;
+    },
+    async setItem(k, v) {
+      store.set(k, v);
+    },
+    async removeItem(k) {
+      store.delete(k);
+    },
+  };
+}
+
+test('Preferences service persists non-sensitive settings and recovers safely from corrupt JSON', async () => {
+  const adapter = createMemoryAdapter();
+  const prefs = createPreferencesService(adapter);
+  const initial = await prefs.getPreferences();
+  assert.deepEqual(initial, DEFAULT_PREFERENCES);
+
+  const updated = await prefs.updatePreferences({
+    language: 'am',
+    audioQuality: 'saver',
+    largeDownloadThresholdMb: 40,
+  });
+  assert.equal(updated.language, 'am');
+  assert.equal(updated.audioQuality, 'saver');
+  assert.equal(updated.largeDownloadThresholdMb, 40);
+
+  const prefsRestart = createPreferencesService(adapter);
+  const reloaded = await prefsRestart.getPreferences();
+  assert.equal(reloaded.language, 'am');
+  assert.equal(reloaded.audioQuality, 'saver');
+
+  adapter.store.set('@durus_user_preferences_v1', '{not-json');
+  const recovered = await prefsRestart.getPreferences();
+  assert.deepEqual(recovered, DEFAULT_PREFERENCES);
+});
+
+test('Local catalog manifest validation enforces @Mehabetu_aselefyah source, relative paths, and rejects malformed JSON', () => {
+  const empty = createEmptyManifest();
+  assert.equal(empty.manifestVersion, MANIFEST_VERSION);
+  assert.equal(empty.officialChannelUrl, 'https://t.me/Mehabetu_aselefyah');
+
+  // Relative path guardrails
+  assert.equal(isSafeRelativeLocalPath('media/audio/lesson_1.mp3'), true);
+  assert.equal(isSafeRelativeLocalPath('media/pdfs/kitab.pdf'), true);
+  assert.equal(isSafeRelativeLocalPath('/etc/passwd'), false);
+  assert.equal(isSafeRelativeLocalPath('C:\\Users\\test\\file.mp3'), false);
+  assert.equal(isSafeRelativeLocalPath('../outside/file.mp3'), false);
+  assert.equal(isSafeRelativeLocalPath('file:///storage/emulated/0/a.mp3'), false);
+
+  // Reject malformed JSON safely without throwing
+  const malformed = validateCatalogManifest('{invalid json');
+  assert.equal(malformed.isValid, false);
+  assert.ok(malformed.errors.length > 0);
+
+  // Reject foreign Telegram channel
+  const foreign = validateCatalogManifest({
+    manifestVersion: 1,
+    officialChannelUrl: 'https://t.me/SomeOtherChannel',
+    updatedAt: '2026-12-01T00:00:00Z',
+    silsilas: [],
+    lessons: [],
+  });
+  assert.equal(foreign.isValid, false);
+
+  // Reject unsafe path inside lesson entry
+  const unsafeLessonPath = validateCatalogManifest({
+    manifestVersion: 1,
+    officialChannelUrl: 'https://t.me/Mehabetu_aselefyah',
+    updatedAt: '2026-12-01T00:00:00Z',
+    silsilas: [],
+    lessons: [
+      {
+        id: 'l_bad',
+        title: 'Bad Path Lesson',
+        category: 'aqeedah',
+        language: 'am',
+        contentType: 'audio',
+        telegramPostUrl: 'https://t.me/Mehabetu_aselefyah/101',
+        localAudioPath: '/absolute/bad/path.mp3',
+        importedAt: '2026-12-01T00:00:00Z',
+        status: 'metadata_only',
+      },
+    ],
+  });
+  assert.equal(unsafeLessonPath.isValid, false);
+
+  // Valid manifest passes cleanly across the 10 configurable categories
+  const valid = validateCatalogManifest({
+    manifestVersion: 1,
+    officialChannelUrl: 'https://t.me/Mehabetu_aselefyah',
+    updatedAt: '2026-12-01T00:00:00Z',
+    silsilas: [
+      {
+        id: 'silsila_aqeedah_1',
+        titleEn: 'Kitab Series',
+        categoryKey: 'islamic_history',
+        telegramPostUrl: 'https://t.me/Mehabetu_aselefyah/200',
+        totalLessons: 1,
+      },
+    ],
+    lessons: [
+      {
+        id: 'l_ok',
+        title: 'Lesson 1',
+        teacherName: 'Verified Teacher',
+        category: 'quran_tajweed',
+        language: 'ar',
+        contentType: 'audio',
+        telegramPostUrl: 'https://t.me/Mehabetu_aselefyah/201',
+        localAudioPath: 'media/audio/lesson_201.mp3',
+        silsilaId: 'silsila_aqeedah_1',
+        partNumber: 1,
+        importedAt: '2026-12-01T00:00:00Z',
+        status: 'available',
+      },
+    ],
+  });
+  assert.equal(valid.isValid, true);
+  assert.equal(valid.manifest.lessons.length, 1);
+  assert.equal(valid.manifest.lessons[0].localAudioPath, 'media/audio/lesson_201.mp3');
+});
+
+test('Local progress store persists bookmarks, playback/reading resume, deduplicated completions, and silsila progress', async () => {
+  const adapter = createMemoryAdapter();
+  const progress = createLocalProgressStore(adapter);
+
+  await progress.addBookmark('lesson_a');
+  await progress.addBookmark('lesson_a'); // no duplicate
+  let bookmarks = await progress.getBookmarks();
+  assert.equal(bookmarks.length, 1);
+  assert.equal(bookmarks[0].lessonId, 'lesson_a');
+
+  await progress.saveListeningProgress('lesson_a', 145, 300, false);
+  const lp = await progress.getListeningProgress('lesson_a');
+  assert.equal(lp.positionSeconds, 145);
+  assert.equal(lp.isCompleted, false);
+
+  await progress.saveReadingProgress('lesson_b', 10, 10, true);
+  await progress.markLessonCompleted('lesson_b'); // duplicate replay must not double-count
+  await progress.markLessonCompleted('lesson_a');
+  const completed = await progress.getCompletedLessonIds();
+  assert.deepEqual(completed.sort(), ['lesson_a', 'lesson_b']);
+
+  const completedSilsilas = await progress.getCompletedSilsilaIds({
+    silsila_1: ['lesson_a', 'lesson_b'],
+    silsila_2: ['lesson_a', 'lesson_c'],
+  });
+  assert.deepEqual(completedSilsilas, ['silsila_1']);
+
+  const recent = await progress.getRecentlyStudied();
+  assert.equal(recent.length, 2);
+  assert.ok(await progress.getLastStudyDate());
+});
+
+test('Telegram local lesson service enforces @Mehabetu_aselefyah-only URLs and category/search/missing-file recovery', async () => {
+  const adapter = createMemoryAdapter();
+  const svc = createTelegramLessonService(adapter, undefined, {
+    restrictToOfficialChannel: true,
+  });
+
+  await assert.rejects(
+    () =>
+      svc.saveLesson({
+        telegramUrl: 'https://t.me/AnotherChannel/55',
+        title: 'Unauthorized Channel Lesson',
+        category: 'aqeedah',
+        resourceType: 'audio',
+      }),
+    /Mehabetu_aselefyah/
+  );
+
+  const saved = await svc.saveLesson({
+    telegramUrl: 'https://t.me/Mehabetu_aselefyah/55',
+    title: 'Authorized Kitab Lesson',
+    teacherName: 'Teacher A',
+    category: 'islamic_history',
+    language: 'am',
+    resourceType: 'audio',
+    localAudioRelativePath: 'media/audio/55.mp3',
+  });
+  assert.equal(saved.downloadStatus, 'downloaded');
+
+  // Reconcile missing file resets status cleanly to none while keeping metadata
+  const reconciled = await svc.reconcileMissingDownloads(async () => false);
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].downloadStatus, 'none');
+  assert.equal(reconciled[0].localAudioRelativePath, undefined);
+  assert.equal(reconciled[0].telegramUrl, 'https://t.me/Mehabetu_aselefyah/55');
+
+  const filtered = filterTelegramLessons(reconciled, {
+    query: 'Kitab',
+    category: 'islamic_history',
+  });
+  assert.equal(filtered.length, 1);
+});
+
+test('Download queue enforces concurrency cap, duplicate prevention, storage safety, and large-download warnings', () => {
+  assert.equal(isLargeDownloadSize(34 * 1024 * 1024, 25), true);
+  assert.equal(isLargeDownloadSize(8 * 1024 * 1024, 25), false);
+
+  const okStorage = checkStorageCapacity(200 * 1024 * 1024, 30 * 1024 * 1024);
+  assert.equal(okStorage.ok, true);
+
+  const lowStorage = checkStorageCapacity(40 * 1024 * 1024, 30 * 1024 * 1024);
+  assert.equal(lowStorage.ok, false);
+
+  const jobs = [
+    {
+      id: 'j1',
+      itemId: 'l1',
+      filename: 'l1.mp3',
+      status: 'downloading',
+      totalBytes: 100,
+      downloadedBytes: 50,
+    },
+    {
+      id: 'j2',
+      itemId: 'l2',
+      filename: 'l2.pdf',
+      status: 'queued',
+      totalBytes: 100,
+      downloadedBytes: 0,
+    },
+    {
+      id: 'j3',
+      itemId: 'l3',
+      filename: 'l3.pdf',
+      status: 'queued',
+      totalBytes: 100,
+      downloadedBytes: 0,
+    },
+    {
+      id: 'j4',
+      itemId: 'l4',
+      filename: 'l4.pdf',
+      status: 'completed',
+      totalBytes: 100,
+      downloadedBytes: 100,
+    },
+  ];
+
+  assert.ok(findDuplicateDownload(jobs, 'l1', 'l1.mp3'));
+  assert.ok(findDuplicateDownload(jobs, 'l4', 'other.pdf'));
+  assert.equal(findDuplicateDownload(jobs, 'l9', 'l9.pdf'), undefined);
+
+  const next = selectNextQueuedJobs(jobs, MAX_CONCURRENT_DOWNLOADS);
+  assert.equal(next.length, 1);
+  assert.equal(next[0].id, 'j2');
+});

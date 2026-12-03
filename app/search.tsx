@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useRouter, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -18,9 +18,10 @@ import { EmptyView } from '@/components/StateViews';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { SAMPLE_CATEGORIES } from '@/constants/sampleData';
-import { lessonService } from '@/services/lessonService';
+import { lessonService, mapTelegramLessonToLesson } from '@/services/lessonService';
+import { telegramLessonService } from '@/services/telegramLessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
-import { SortOption } from '@/types';
+import { Lesson, SortOption, Teacher } from '@/types';
 
 export default function SearchScreen() {
   const router = useRouter();
@@ -40,27 +41,47 @@ export default function SearchScreen() {
   );
   const [sortOption, setSortOption] = useState<SortOption>('order_asc');
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const [allLessons, setAllLessons] = useState<Lesson[]>([]);
 
-  const teachers = lessonService.getAllTeachers();
+  useFocusEffect(
+    useCallback(() => {
+      telegramLessonService
+        .loadLessons()
+        .then((saved) => setAllLessons(saved.map(mapTelegramLessonToLesson)))
+        .catch(() => {});
+    }, [])
+  );
+
+  const teachers = useMemo<Teacher[]>(() => {
+    const map = new Map<string, Teacher>();
+    for (const l of allLessons) {
+      if (!map.has(l.teacherId)) {
+        map.set(l.teacherId, l.teacher);
+      }
+    }
+    return Array.from(map.values());
+  }, [allLessons]);
 
   const results = useMemo(() => {
-    return lessonService.searchLessons(
-      query,
-      selectedCategory,
-      sortOption,
-      selectedTeacher
-    );
-  }, [query, selectedCategory, sortOption, selectedTeacher]);
-
-  const popularKeywords = [
-    'Kitab At-Tawheed',
-    'Al-Usul Ath-Thalathah',
-    'Al-Qawa\'id Al-Arba\'',
-    'Umdat Al-Ahkam',
-    'Abu Juweyriyaa',
-    'Abu Nimr',
-    'Sadat Kemal',
-  ];
+    let list = [...allLessons];
+    if (selectedCategory !== 'all') {
+      list = list.filter((l) => l.categoryKey === selectedCategory);
+    }
+    if (selectedTeacher !== 'all') {
+      list = list.filter((l) => l.teacherId === selectedTeacher);
+    }
+    if (query.trim().length > 0) {
+      const q = query.trim().toLowerCase();
+      list = list.filter(
+        (l) =>
+          l.titleEn.toLowerCase().includes(q) ||
+          l.teacher.nameEn.toLowerCase().includes(q) ||
+          l.descriptionEn.toLowerCase().includes(q) ||
+          (l.seriesName && l.seriesName.toLowerCase().includes(q))
+      );
+    }
+    return lessonService.sortLessons(list, sortOption);
+  }, [allLessons, query, selectedCategory, sortOption, selectedTeacher]);
 
   const hasActiveFilters =
     query.trim().length > 0 ||
@@ -267,32 +288,11 @@ export default function SearchScreen() {
         </ScrollView>
       </View>
 
-      {/* Main Results or Popular suggestions */}
+      {/* Main Results */}
       <ScrollView
         contentContainerStyle={styles.resultsScroll}
         showsVerticalScrollIndicator={false}
       >
-        {query.trim().length === 0 && !hasActiveFilters && (
-          <View style={styles.popularWrap}>
-            <Text style={styles.popularTitle}>{t('popularTopics')}</Text>
-            <View style={styles.popularTagsContainer}>
-              {popularKeywords.map((kw) => (
-                <TouchableOpacity
-                  key={kw}
-                  onPress={() => setQuery(kw)}
-                  style={styles.popularTag}
-                >
-                  <Ionicons
-                    name="search-outline"
-                    size={12}
-                    color={Palette.forestGreen}
-                  />
-                  <Text style={styles.popularTagText}>{kw}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        )}
 
         {/* Results summary & Active Filter Bar */}
         <View style={styles.summaryRow}>

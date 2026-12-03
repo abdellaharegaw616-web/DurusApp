@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "esModuleInterop": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": ".tmp-test-build",
+    "rootDir": "."
+  },
+  "include": [
+    "types/telegramLesson.ts",
+    "types/index.ts",
+    "utils/telegramUrl.ts",
+    "services/telegramLessonCore.ts",
+    "services/localManifestCore.ts",
+    "services/localProgressCore.ts",
+    "services/downloadQueueCore.ts",
+    "services/preferencesCore.ts"
+  ]
+}
