@@ -470,7 +470,7 @@ export default function SheikhAbuDharScholarScreen() {
               [
                 { key: 'all', label: `All (${stats.total})` },
                 { key: 'audio', label: `${t('resourceAudio')} (${stats.audioCount})` },
-                { key: 'pdf', label: `${t('resourcePdf')} (${stats.pdfCount})` },
+                { key: 'pdf', label: `PDF (${stats.pdfCount})` },
                 {
                   key: 'downloaded',
                   label: `${t('downloadedFilterTab')} (${stats.downloadedCount})`,

@@ -170,17 +170,19 @@ export default function SettingsScreen() {
       <StatusBar style="dark" />
       <AppHeader />
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.title}>{t('settingsHeader')}</Text>
-        </View>
-
-        {/* Brand Card */}
-        <View style={styles.brandCard}>
+        {/* Student Summary Card matching More Sample Screen */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => router.push('/(tabs)/library')}
+          style={styles.brandCard}
+          accessibilityRole="button"
+        >
           <BrandLogo size={52} showText={true} />
-          <Text style={styles.brandTagline}>{t('tagline')}</Text>
-          <Text style={styles.brandDesc}>{t('taglineDesc')}</Text>
-        </View>
+          <Text style={styles.brandTagline}>ተማሪ (Offline Learner) • {lessonCount} Lessons</Text>
+          <Text style={styles.brandDesc}>
+            Saved Library, Bookmarks & Study Goals • {formatStorageBytes(localMediaBytes)} stored locally
+          </Text>
+        </TouchableOpacity>
 
         {/* Temporary Feedback Notification */}
         {cacheNotice && (

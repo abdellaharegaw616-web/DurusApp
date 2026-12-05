@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AppHeader } from '@/components/AppHeader';
+import { BrandLogo } from '@/components/BrandLogo';
 import { SearchInput } from '@/components/SearchInput';
 import { CategoryChip } from '@/components/CategoryChip';
 import { LessonCard } from '@/components/LessonCard';
@@ -23,41 +24,88 @@ import { TelegramBanner } from '@/components/TelegramBanner';
 import { EmptyView } from '@/components/StateViews';
 
 import { Palette } from '@/constants/Colors';
+import { SHEIKH_ABU_DHAR_SCHOLAR } from '@/constants/scholar';
 import { Typography, Spacing } from '@/constants/Theme';
+import { useBookmarks } from '@/context/BookmarkContext';
+import { usePlayer } from '@/context/PlayerContext';
+import { useLanguage } from '@/i18n/LanguageContext';
 import { categoryService } from '@/services/categoryService';
 import { lessonService } from '@/services/lessonService';
-import { useLanguage } from '@/i18n/LanguageContext';
-import { usePlayer } from '@/context/PlayerContext';
+import { localManifestService } from '@/services/localManifestService';
+import { progressService } from '@/services/progressService';
+import { telegramLessonService } from '@/services/telegramLessonService';
+import { telegramMediaService } from '@/services/telegramMediaService';
 import { Category, Lesson } from '@/types';
+import { SavedTelegramLesson } from '@/types/telegramLesson';
+
+const KNOWLEDGE_GEMS = [
+  {
+    arabic: '«مَنْ سَلَكَ طَرِيقًا يَلْتَمِسُ فِيهِ عِلْمًا، سَهَّلَ اللَّهُ لَهُ بِهِ طَرِيقًا إِلَى الْجَنَّةِ»',
+    textEn:
+      'Whoever follows a path in pursuit of sacred knowledge, Allah will make easy for him a path to Paradise. (Sahih Muslim)',
+    textAm:
+      'እውቀትን ለመፈለግ መንገድ የሄደ ሰው አላህ ወደ ጀነት የሚወስደውን መንገድ ያገራለታል። (ሶሒሕ ሙስሊም)',
+  },
+  {
+    arabic: '«خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ»',
+    textEn:
+      'The best among you are those who learn the Quran and teach it. (Sahih al-Bukhari)',
+    textAm:
+      'ከእናንተ በላጩ ቁርኣንን የተማረና ያስተማረ ነው። (ሶሒሕ አል-ቡኻሪ)',
+  },
+  {
+    arabic: '«مَنْ يُرِدِ اللَّهُ بِهِ خَيْرًا يُفَقِّهْهُ فِي الدِّينِ»',
+    textEn:
+      'Whomever Allah intends goodness for, He grants him understanding of the religion. (Sahih al-Bukhari & Muslim)',
+    textAm:
+      'አላህ መልካም የፈለገለትን ሰው የዲንን ግንዛቤ ይሰጠዋል። (ቡኻሪና ሙስሊም)',
+  },
+];
 
 export default function HomeScreen() {
   const router = useRouter();
   const { t, language } = useLanguage();
   const { currentLesson, isPlaying, togglePlayPause } = usePlayer();
-  const [searchQuery, setSearchQuery] = useState('');
+  const { bookmarkedIds } = useBookmarks();
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const [gemIndex, setGemIndex] = useState(0);
   const [categories, setCategories] = useState<Category[]>(categoryService.getAllCategories());
   const [featuredLessons, setFeaturedLessons] = useState<Lesson[]>([]);
+  const [savedLessons, setSavedLessons] = useState<SavedTelegramLesson[]>([]);
+  const [seriesCount, setSeriesCount] = useState(0);
+  const [completedCount, setCompletedCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
-      const [catResult, lessonResult] = await Promise.all([
-        categoryService.fetchCategories(),
-        lessonService.fetchPublishedLessons(),
-      ]);
+      const [catResult, lessonResult, reconciledTg, manifestSilsilas, completedIds] =
+        await Promise.all([
+          categoryService.fetchCategories(),
+          lessonService.fetchPublishedLessons(),
+          telegramLessonService.reconcileMissingDownloads((l) =>
+            telegramMediaService.hasVerifiedLessonFile(l)
+          ),
+          localManifestService.getSilsilas(),
+          progressService.getCompletedLessonIds(),
+        ]);
 
-      setLoadError(
-        catResult.error || lessonResult.error || null
-      );
+      setLoadError(catResult.error || lessonResult.error || null);
 
       if (catResult.categories.length > 0) {
         setCategories(catResult.categories);
       }
-
       setFeaturedLessons(lessonResult.lessons.slice(0, 6));
+      setSavedLessons(reconciledTg);
+
+      const silsilaIds = new Set(manifestSilsilas.map((s) => s.id));
+      for (const l of reconciledTg) {
+        if (l.silsilaId) silsilaIds.add(l.silsilaId);
+      }
+      setSeriesCount(silsilaIds.size);
+      setCompletedCount(completedIds.length);
     } catch (err: any) {
       setLoadError(err?.message || 'Failed to load local catalog');
     }
@@ -88,6 +136,27 @@ export default function HomeScreen() {
     });
   };
 
+  const stats = useMemo(() => {
+    const pdfCount = savedLessons.filter(
+      (l) => l.resourceType === 'pdf' || l.resourceType === 'book'
+    ).length;
+    const fatwaCount = savedLessons.filter(
+      (l) => l.category === 'fiqh' || l.resourceType === 'telegram_post'
+    ).length;
+    const offlineCount = savedLessons.filter(
+      (l) => l.downloadStatus === 'downloaded'
+    ).length;
+    return {
+      lessonsCount: savedLessons.length,
+      seriesCount,
+      fatwaCount,
+      pdfCount,
+      offlineCount,
+    };
+  }, [savedLessons, seriesCount]);
+
+  const currentGem = KNOWLEDGE_GEMS[gemIndex % KNOWLEDGE_GEMS.length];
+
   const continueTitle = currentLesson
     ? language === 'ar'
       ? currentLesson.titleAr
@@ -103,6 +172,20 @@ export default function HomeScreen() {
       ? currentLesson.teacher.nameAm
       : currentLesson.teacher.nameEn
     : '';
+
+  const salamGreeting =
+    language === 'ar'
+      ? 'السلام عليكم ورحمة الله وبركاته'
+      : language === 'am'
+      ? 'አሰላሙ ዓለይኩም ወራሕመቱላህ'
+      : 'Assalamu Alaikum wa Rahmatullah';
+
+  const welcomeTitle =
+    language === 'ar'
+      ? 'مرحباً، طالب العلم'
+      : language === 'am'
+      ? 'እንኳን ደህና መጡ፣ ተማሪ'
+      : 'Welcome, ተማሪ (Student)';
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -120,22 +203,6 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Local-Only Telegram Source & Wi-Fi Sync Banner */}
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => router.push('/telegram-sync' as any)}
-          style={styles.envBanner}
-          accessibilityRole="button"
-          accessibilityLabel={t('telegramSyncTitle')}
-        >
-          <View style={[styles.envDot, { backgroundColor: '#16A34A' }]} />
-          <Text style={styles.envBannerText}>{t('localOnlyStatus')}</Text>
-          <Text style={{ fontSize: Typography.fontSizes.xs, fontWeight: '700', color: Palette.forestGreen }}>
-            {t('syncNowBtn')}
-          </Text>
-        </TouchableOpacity>
-
-        {/* Local Storage Warning if Error */}
         {loadError && (
           <View style={styles.errorBanner}>
             <Ionicons name="warning-outline" size={16} color="#DC2626" />
@@ -143,24 +210,88 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {/* Hero Islamic Wisdom Banner */}
+        {/* Main Hero Card matching Abdel Hamid Sample Home Screen */}
         <View style={styles.heroCard}>
-          <View style={styles.heroOverlay}>
-            <Ionicons name="moon" size={24} color={Palette.gold} style={styles.heroIcon} />
-            <Text style={styles.heroQuote}>{t('heroQuote')}</Text>
-            <View style={styles.heroDivider} />
-            <Text style={styles.heroSubText}>
-              {t('taglineDesc')}
-            </Text>
+          <View style={styles.heroTopRow}>
+            <View style={styles.heroTextCol}>
+              <Text style={styles.heroSalam}>{salamGreeting}</Text>
+              <Text style={styles.heroWelcome}>{welcomeTitle}</Text>
+              <Text style={styles.heroScholarLine} numberOfLines={2}>
+                {SHEIKH_ABU_DHAR_SCHOLAR.dualHeaderTitle}
+              </Text>
+              <Text style={styles.heroSubDesc}>
+                Authentic Islamic Lectures, Classical Kitab Series & Audio Fatwas
+              </Text>
+            </View>
+            <View style={styles.heroLogoBox}>
+              <BrandLogo size={54} />
+            </View>
+          </View>
+
+          {/* 4 Real Catalog Stats Tiles */}
+          <View style={styles.heroStatsRow}>
+            <TouchableOpacity
+              onPress={() => router.push('/scholar' as any)}
+              style={styles.heroStatTile}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.heroStatNum}>{stats.lessonsCount}</Text>
+              <Text style={styles.heroStatLabel}>Lessons</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/(tabs)/browse')}
+              style={styles.heroStatTile}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.heroStatNum}>{stats.seriesCount}</Text>
+              <Text style={styles.heroStatLabel}>Series</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/(tabs)/fatwa' as any)}
+              style={styles.heroStatTile}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.heroStatNum}>{stats.fatwaCount}</Text>
+              <Text style={styles.heroStatLabel}>Fatwas</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.push('/(tabs)/browse')}
+              style={styles.heroStatTile}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.heroStatNum}>{stats.pdfCount}</Text>
+              <Text style={styles.heroStatLabel}>PDF</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Primary Actions inside Hero */}
+          <View style={styles.heroButtonsRow}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push('/(tabs)/browse')}
+              style={styles.startLearningBtn}
+            >
+              <Ionicons name="play-circle" size={18} color={Palette.deepGreen} />
+              <Text style={styles.startLearningText}>Start Learning</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push('/(tabs)/downloads')}
+              style={styles.offlineHeroBtn}
+            >
+              <Ionicons name="cloud-offline-outline" size={17} color={Palette.white} />
+              <Text style={styles.offlineHeroText}>Offline ({stats.offlineCount})</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Search Bar - Tap or type to navigate to dedicated search */}
+        {/* Search Input matching Sample Home Screen */}
         <View style={styles.searchSection}>
           <SearchInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder={t('searchPlaceholder')}
+            placeholder="Search lessons, series, or fatwas..."
             onClear={() => setSearchQuery('')}
           />
           {searchQuery.trim().length > 0 && (
@@ -174,6 +305,66 @@ export default function HomeScreen() {
               <Ionicons name="arrow-forward" size={16} color={Palette.white} />
             </TouchableOpacity>
           )}
+        </View>
+
+        {/* Official Telegram Channel Sync Strip */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => router.push('/telegram-sync' as any)}
+          style={styles.envBanner}
+          accessibilityRole="button"
+          accessibilityLabel={t('telegramSyncTitle')}
+        >
+          <View style={[styles.envDot, { backgroundColor: '#F59E0B' }]} />
+          <Text style={styles.envBannerText} numberOfLines={1}>
+            {SHEIKH_ABU_DHAR_SCHOLAR.channelHandle} • {t('localOnlyStatus')}
+          </Text>
+          <View style={styles.syncChipPill}>
+            <Ionicons name="sync-outline" size={13} color={Palette.forestGreen} />
+            <Text style={styles.syncChipText}>{t('syncNowBtn')}</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* Student Dashboard & Goals Card matching Sample Home Screen */}
+        <TouchableOpacity
+          activeOpacity={0.82}
+          onPress={() => router.push('/(tabs)/library')}
+          style={styles.dashboardCard}
+          accessibilityRole="button"
+        >
+          <View style={styles.dashboardIconBox}>
+            <Ionicons name="stats-chart" size={20} color={Palette.forestGreen} />
+          </View>
+          <View style={styles.dashboardTextWrap}>
+            <Text style={styles.dashboardTitle}>Student Dashboard & Goals</Text>
+            <Text style={styles.dashboardSub} numberOfLines={1}>
+              {completedCount} completed • {bookmarkedIds.length} bookmarked • Saved Library
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Palette.mutedText} />
+        </TouchableOpacity>
+
+        {/* Daily Knowledge Gem Card matching Sample Home Screen */}
+        <View style={styles.gemCard}>
+          <View style={styles.gemTopRow}>
+            <View style={styles.gemBadge}>
+              <Ionicons name="sparkles" size={12} color="#B45309" />
+              <Text style={styles.gemBadgeText}>Daily Knowledge Gem</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setGemIndex((idx) => (idx + 1) % KNOWLEDGE_GEMS.length)}
+              style={styles.gemNextBtn}
+              accessibilityRole="button"
+            >
+              <Text style={styles.gemNextText}>Next</Text>
+              <Ionicons name="chevron-forward" size={14} color={Palette.forestGreen} />
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.gemArabic}>{currentGem.arabic}</Text>
+          <Text style={styles.gemTranslation}>
+            {language === 'am' ? currentGem.textAm : currentGem.textEn}
+          </Text>
         </View>
 
         {/* Continue Learning Card if track active */}
@@ -220,7 +411,10 @@ export default function HomeScreen() {
           </View>
         )}
 
-        {/* Categories Grid (All 7 categories) */}
+        {/* Dedicated Scholar Entry Card */}
+        <ScholarBannerCard lessonCount={savedLessons.length} />
+
+        {/* Categories Grid */}
         <SectionHeader
           title={t('categoriesTitle')}
           onSeeAll={() => router.push('/(tabs)/browse')}
@@ -249,31 +443,17 @@ export default function HomeScreen() {
           showSeeAll={true}
         />
 
-        <ScholarBannerCard />
-
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => router.push('/fatwa' as any)}
-          style={styles.envBanner}
-          accessibilityRole="button"
-          accessibilityLabel={t('fatwaArchiveTitle')}
-        >
-          <Ionicons name="help-circle-outline" size={16} color={Palette.forestGreen} />
-          <Text style={styles.envBannerText}>{t('fatwaArchiveTitle')} & {t('weeklyScheduleBtn')}</Text>
-          <Ionicons name="chevron-forward" size={16} color={Palette.forestGreen} />
-        </TouchableOpacity>
-
         {isLoading && featuredLessons.length === 0 ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator size="small" color={Palette.forestGreen} />
-            <Text style={styles.loadingText}>Fetching published lessons...</Text>
+            <Text style={styles.loadingText}>{t('loading')}</Text>
           </View>
         ) : featuredLessons.length === 0 ? (
           <EmptyView
             icon="paper-plane-outline"
             title={t('telegramLessonsTitle')}
             subtitle={t('telegramLessonsCardSub')}
-            onAction={() => router.push('/telegram-lessons' as any)}
+            onAction={() => router.push('/scholar' as any)}
             actionTitle={t('addTelegramLesson')}
           />
         ) : (
@@ -295,14 +475,6 @@ export default function HomeScreen() {
 
         {/* Telegram Community Banner */}
         <TelegramBanner compact={false} />
-
-        {/* Local Storage Notice Footer */}
-        <View style={styles.sampleDisclaimer}>
-          <Ionicons name="information-circle-outline" size={16} color={Palette.mutedText} />
-          <Text style={styles.sampleDisclaimerText}>
-            {t('localOnlyStatus')} • https://t.me/UstazAbuzarhassenAbutolha
-          </Text>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -315,62 +487,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
+    paddingTop: Spacing.xs,
     paddingBottom: Spacing.xxxl + 30,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.xs,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  telegramIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#E8F5E9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Palette.forestGreen,
-  },
-  notificationBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Palette.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  envBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: Palette.white,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    marginBottom: Spacing.md,
-  },
-  envDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  envBannerText: {
-    fontSize: Typography.fontSizes.xs,
-    color: Palette.darkText,
-    fontWeight: '600',
-    flex: 1,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -391,47 +509,118 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     backgroundColor: Palette.forestGreen,
-    borderRadius: Spacing.cardRadius + 4,
-    overflow: 'hidden',
+    borderRadius: 20,
+    padding: Spacing.lg,
     borderWidth: 1.5,
     borderColor: Palette.gold,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 5,
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
     elevation: 4,
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
-  heroOverlay: {
-    padding: Spacing.xl,
-    alignItems: 'center',
-    backgroundColor: 'rgba(10, 48, 26, 0.4)',
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
   },
-  heroIcon: {
-    marginBottom: Spacing.sm,
+  heroTextCol: {
+    flex: 1,
   },
-  heroQuote: {
+  heroSalam: {
+    fontSize: Typography.fontSizes.xs + 1,
+    fontWeight: '700',
+    color: Palette.goldLight,
+  },
+  heroWelcome: {
+    fontSize: Typography.fontSizes.xl,
+    fontWeight: '800',
     color: Palette.white,
-    fontSize: Typography.fontSizes.lg,
-    fontWeight: Typography.fontWeights.bold,
-    textAlign: 'center',
-    lineHeight: Typography.lineHeights.lg,
+    marginTop: 4,
   },
-  heroDivider: {
-    width: 60,
-    height: 2,
-    backgroundColor: Palette.gold,
-    marginVertical: Spacing.md,
+  heroScholarLine: {
+    fontSize: Typography.fontSizes.xs,
+    fontWeight: '600',
+    color: Palette.gold,
+    marginTop: 4,
   },
-  heroSubText: {
-    color: '#E0E7FF',
+  heroSubDesc: {
+    fontSize: Typography.fontSizes.xs,
+    color: 'rgba(255,255,255,0.84)',
+    marginTop: 4,
+    lineHeight: 17,
+  },
+  heroLogoBox: {
+    padding: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Palette.gold,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: Spacing.md,
+  },
+  heroStatTile: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  heroStatNum: {
+    fontSize: Typography.fontSizes.base + 2,
+    fontWeight: '800',
+    color: Palette.white,
+  },
+  heroStatLabel: {
+    fontSize: 11,
+    color: 'rgba(255,255,255,0.82)',
+    marginTop: 2,
+  },
+  heroButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: Spacing.md,
+  },
+  startLearningBtn: {
+    flex: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: Palette.goldLight,
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  startLearningText: {
     fontSize: Typography.fontSizes.sm,
-    textAlign: 'center',
-    opacity: 0.9,
-    lineHeight: 18,
+    fontWeight: '800',
+    color: Palette.deepGreen,
+  },
+  offlineHeroBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  offlineHeroText: {
+    fontSize: Typography.fontSizes.sm,
+    fontWeight: '700',
+    color: Palette.white,
   },
   searchSection: {
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.sm + 2,
   },
   searchSubmitBtn: {
     flexDirection: 'row',
@@ -448,6 +637,128 @@ const styles = StyleSheet.create({
     color: Palette.white,
     fontSize: Typography.fontSizes.sm,
     fontWeight: Typography.fontWeights.bold,
+  },
+  envBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.lightGreen,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+    marginBottom: Spacing.sm + 2,
+  },
+  envDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  envBannerText: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.forestGreen,
+    fontWeight: '600',
+    flex: 1,
+  },
+  syncChipPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.white,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+  },
+  syncChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.forestGreen,
+  },
+  dashboardCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Palette.white,
+    borderRadius: 16,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    marginBottom: Spacing.sm + 4,
+  },
+  dashboardIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: Palette.lightGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dashboardTextWrap: {
+    flex: 1,
+  },
+  dashboardTitle: {
+    fontSize: Typography.fontSizes.sm + 1,
+    fontWeight: '700',
+    color: Palette.darkText,
+  },
+  dashboardSub: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.mutedText,
+    marginTop: 2,
+  },
+  gemCard: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: 16,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    marginBottom: Spacing.lg,
+  },
+  gemTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  gemBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Palette.goldMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  gemBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  gemNextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  gemNextText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.forestGreen,
+  },
+  gemArabic: {
+    fontSize: Typography.fontSizes.lg,
+    fontWeight: '700',
+    color: Palette.forestGreen,
+    textAlign: 'center',
+    lineHeight: 30,
+    marginBottom: 8,
+  },
+  gemTranslation: {
+    fontSize: Typography.fontSizes.sm,
+    color: Palette.darkText,
+    lineHeight: 20,
   },
   continueSection: {
     marginBottom: Spacing.lg,
@@ -468,11 +779,6 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
   },
   continueIconWrap: {
     width: 44,
@@ -523,18 +829,6 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: Typography.fontSizes.sm,
-    color: Palette.mutedText,
-  },
-  sampleDisclaimer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: Spacing.md,
-    opacity: 0.7,
-  },
-  sampleDisclaimerText: {
-    fontSize: Typography.fontSizes.xs,
     color: Palette.mutedText,
   },
 });

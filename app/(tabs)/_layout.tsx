@@ -49,19 +49,6 @@ export default function TabLayout() {
         <Tabs.Screen
           name="browse"
           options={{
-            title: t('tabBrowse'),
-            tabBarIcon: ({ color, focused }) => (
-              <Ionicons
-                name={focused ? 'compass' : 'compass-outline'}
-                size={22}
-                color={typeof color === 'string' ? color : Palette.forestGreen}
-              />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="library"
-          options={{
             title: t('tabLibrary'),
             tabBarIcon: ({ color, focused }) => (
               <Ionicons
@@ -86,16 +73,36 @@ export default function TabLayout() {
           }}
         />
         <Tabs.Screen
-          name="settings"
+          name="fatwa"
           options={{
-            title: t('tabSettings'),
+            title: t('tabFatwa'),
             tabBarIcon: ({ color, focused }) => (
               <Ionicons
-                name={focused ? 'settings' : 'settings-outline'}
+                name={focused ? 'help-circle' : 'help-circle-outline'}
                 size={22}
                 color={typeof color === 'string' ? color : Palette.forestGreen}
               />
             ),
+          }}
+        />
+        <Tabs.Screen
+          name="settings"
+          options={{
+            title: t('tabMore'),
+            tabBarIcon: ({ color, focused }) => (
+              <Ionicons
+                name={focused ? 'ellipsis-horizontal-circle' : 'ellipsis-horizontal-circle-outline'}
+                size={22}
+                color={typeof color === 'string' ? color : Palette.forestGreen}
+              />
+            ),
+          }}
+        />
+        {/* Keep Saved/Bookmarks Offline Hub reachable directly without adding a 6th tab */}
+        <Tabs.Screen
+          name="library"
+          options={{
+            href: null,
           }}
         />
       </Tabs>

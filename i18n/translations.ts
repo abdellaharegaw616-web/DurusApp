@@ -33,6 +33,8 @@ export const translations = {
     tabBrowse: 'Browse',
     tabLibrary: 'Library',
     tabDownloads: 'Downloads',
+    tabFatwa: 'Fatwa',
+    tabMore: 'More',
     tabSettings: 'Settings',
 
     // Browse Screen
@@ -325,6 +327,8 @@ export const translations = {
     tabBrowse: 'تصفح',
     tabLibrary: 'مكتبتي',
     tabDownloads: 'التنزيلات',
+    tabFatwa: 'الفتاوى',
+    tabMore: 'المزيد',
     tabSettings: 'الإعدادات',
 
     // Browse Screen
@@ -617,6 +621,8 @@ export const translations = {
     tabBrowse: 'ያስሱ',
     tabLibrary: 'ቤተ-መጽሐፍት',
     tabDownloads: 'የወረዱ',
+    tabFatwa: 'ፈትዋ',
+    tabMore: 'ተጨማሪ',
     tabSettings: 'ማስተካከያ',
 
     // Browse Screen
