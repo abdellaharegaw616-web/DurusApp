@@ -167,7 +167,7 @@ export default function TelegramSyncScreen() {
       }
       await loadAll();
       setFeedbackBanner(
-        `Imported ${res.importedSilsilas} series and ${res.importedLessons} posts from @Mehabetu_aselefyah.`
+        `Imported ${res.importedSilsilas} series and ${res.importedLessons} posts from @UstazAbuzarhassenAbutolha.`
       );
     } finally {
       setIsSyncing(false);
@@ -309,7 +309,7 @@ export default function TelegramSyncScreen() {
             </View>
             <View style={styles.channelMeta}>
               <Text style={styles.channelName} numberOfLines={1}>
-                {syncState.channelTitle || '@Mehabetu_aselefyah'}
+                {syncState.channelTitle || '@UstazAbuzarhassenAbutolha'}
               </Text>
               <Text style={styles.channelUrl}>{OFFICIAL_TELEGRAM_URL}</Text>
             </View>
@@ -563,7 +563,7 @@ export default function TelegramSyncScreen() {
           <EmptyView
             icon="sync-outline"
             title={t('telegramEmptyTitle')}
-            subtitle="Import your Telegram Desktop result.json export or add verified posts from https://t.me/Mehabetu_aselefyah."
+            subtitle="Import your Telegram Desktop result.json export or add verified posts from https://t.me/UstazAbuzarhassenAbutolha."
             actionTitle="Import result.json"
             onAction={handleImportExportFile}
           />
@@ -599,7 +599,7 @@ export default function TelegramSyncScreen() {
                       {item.title}
                     </Text>
                     <Text style={styles.postSub}>
-                      {item.teacherName || '@Mehabetu_aselefyah'} •{' '}
+                      {item.teacherName || '@UstazAbuzarhassenAbutolha'} •{' '}
                       {isDownloaded
                         ? `${t('downloadedBadge')}${
                             item.fileSizeBytes

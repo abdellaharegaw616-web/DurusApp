@@ -2,7 +2,7 @@ import { Category, DownloadItem, Lesson, Teacher } from '@/types';
 
 /**
  * 10 configurable Islamic learning categories.
- * These are organizational labels; content is populated only from https://t.me/Mehabetu_aselefyah.
+ * These are organizational labels; content is populated only from https://t.me/UstazAbuzarhassenAbutolha.
  */
 export const SAMPLE_CATEGORIES: Category[] = [
   {

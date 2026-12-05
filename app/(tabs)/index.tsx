@@ -18,6 +18,7 @@ import { SearchInput } from '@/components/SearchInput';
 import { CategoryChip } from '@/components/CategoryChip';
 import { LessonCard } from '@/components/LessonCard';
 import { SectionHeader } from '@/components/SectionHeader';
+import { ScholarBannerCard } from '@/components/ScholarBannerCard';
 import { TelegramBanner } from '@/components/TelegramBanner';
 import { EmptyView } from '@/components/StateViews';
 
@@ -248,6 +249,20 @@ export default function HomeScreen() {
           showSeeAll={true}
         />
 
+        <ScholarBannerCard />
+
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => router.push('/fatwa' as any)}
+          style={styles.envBanner}
+          accessibilityRole="button"
+          accessibilityLabel={t('fatwaArchiveTitle')}
+        >
+          <Ionicons name="help-circle-outline" size={16} color={Palette.forestGreen} />
+          <Text style={styles.envBannerText}>{t('fatwaArchiveTitle')} & {t('weeklyScheduleBtn')}</Text>
+          <Ionicons name="chevron-forward" size={16} color={Palette.forestGreen} />
+        </TouchableOpacity>
+
         {isLoading && featuredLessons.length === 0 ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator size="small" color={Palette.forestGreen} />
@@ -285,7 +300,7 @@ export default function HomeScreen() {
         <View style={styles.sampleDisclaimer}>
           <Ionicons name="information-circle-outline" size={16} color={Palette.mutedText} />
           <Text style={styles.sampleDisclaimerText}>
-            {t('localOnlyStatus')} • https://t.me/Mehabetu_aselefyah
+            {t('localOnlyStatus')} • https://t.me/UstazAbuzarhassenAbutolha
           </Text>
         </View>
       </ScrollView>

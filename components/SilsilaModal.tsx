@@ -92,7 +92,7 @@ const SilsilaFormBody: React.FC<{
 
     const urlValidation = validateTelegramUrl(telegramPostUrl);
     if (!urlValidation.isValid || !isOfficialChannelTelegramUrl(telegramPostUrl)) {
-      setFormError('Series link must belong to https://t.me/Mehabetu_aselefyah.');
+      setFormError('Series link must belong to https://t.me/UstazAbuzarhassenAbutolha.');
       return;
     }
 
@@ -188,7 +188,7 @@ const SilsilaFormBody: React.FC<{
               style={styles.input}
               value={title}
               onChangeText={setTitle}
-              placeholder="e.g., Kitab Series from @Mehabetu_aselefyah"
+              placeholder="e.g., Kitab Series from @UstazAbuzarhassenAbutolha"
               placeholderTextColor="#9CA3AF"
             />
           </View>

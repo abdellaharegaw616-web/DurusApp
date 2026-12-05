@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/AppHeader';
 import { Card } from '@/components/Card';
+import { ScholarBannerCard } from '@/components/ScholarBannerCard';
 import { EmptyView, LoadingView } from '@/components/StateViews';
 import { TelegramBanner } from '@/components/TelegramBanner';
 import { Palette } from '@/constants/Colors';
@@ -235,6 +236,9 @@ export default function LibraryScreen() {
             </TouchableOpacity>
           )}
         </View>
+
+        {/* Scholar Dedicated Page Card */}
+        <ScholarBannerCard compact lessonCount={telegramLessons.length} />
 
         {/* Manage / Import Entry Card */}
         <TouchableOpacity
@@ -512,7 +516,7 @@ export default function LibraryScreen() {
               <EmptyView
                 icon="albums-outline"
                 title={t('libSectionSilsilas')}
-                subtitle="Assign a Silsila name when importing lessons from @Mehabetu_aselefyah to view ordered series here."
+                subtitle="Assign a Silsila name when importing lessons from @UstazAbuzarhassenAbutolha to view ordered series here."
                 actionTitle={t('addTelegramLesson')}
                 onAction={() => router.push('/telegram-lessons' as any)}
               />

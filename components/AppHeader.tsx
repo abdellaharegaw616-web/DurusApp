@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { BrandLogo } from '@/components/BrandLogo';
 import { Palette } from '@/constants/Colors';
+import { SHEIKH_ABU_DHAR_SCHOLAR } from '@/constants/scholar';
 import { Spacing, Typography } from '@/constants/Theme';
 import { useLanguage } from '@/i18n/LanguageContext';
 import { progressService } from '@/services/progressService';
@@ -31,23 +32,38 @@ export const AppHeader: React.FC<AppHeaderProps> = ({ onAddPress }) => {
 
   return (
     <View style={styles.headerRow}>
-      <View style={styles.brandLeft}>
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => router.push('/scholar' as any)}
+        style={styles.brandLeft}
+        accessibilityRole="button"
+        accessibilityLabel={SHEIKH_ABU_DHAR_SCHOLAR.displayName}
+      >
         <BrandLogo size={36} />
         <View style={styles.brandTextWrap}>
           <Text style={styles.brandTitle} numberOfLines={1}>
-            {t('appName')} — {t('subBrand')}
+            {SHEIKH_ABU_DHAR_SCHOLAR.nameAm}
           </Text>
           <Text style={styles.channelSub} numberOfLines={1}>
-            @Mehabetu_aselefyah
+            {SHEIKH_ABU_DHAR_SCHOLAR.channelHandle}
           </Text>
         </View>
-      </View>
+      </TouchableOpacity>
 
       <View style={styles.actionsRight}>
         <View style={styles.streakPill} accessibilityLabel={`${completedCount} completed`}>
           <Ionicons name="flame" size={14} color="#D97706" />
           <Text style={styles.streakText}>{completedCount}</Text>
         </View>
+
+        <TouchableOpacity
+          onPress={() => router.push('/scholar' as any)}
+          style={styles.scholarPill}
+          accessibilityRole="button"
+          accessibilityLabel={SHEIKH_ABU_DHAR_SCHOLAR.displayName}
+        >
+          <Ionicons name="person-outline" size={14} color={Palette.forestGreen} />
+        </TouchableOpacity>
 
         <TouchableOpacity
           onPress={cycleLanguage}
@@ -128,6 +144,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: Spacing.chipRadius,
+    borderWidth: 1,
+    borderColor: '#C8E6C9',
+  },
+  scholarPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Palette.lightGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#C8E6C9',
   },

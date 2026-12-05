@@ -18,6 +18,7 @@ export interface LocalManifestEntry {
   title: string;
   description?: string;
   teacherName?: string;
+  attribution?: string;
   category: TelegramLessonCategory;
   language: SupportedLanguage;
   contentType: TelegramLessonResourceType;
@@ -101,7 +102,7 @@ export function createEmptyManifest(): LocalCatalogManifest {
 
 /**
  * Validates a raw JSON manifest string or object before importing or applying it.
- * Rejects malformed JSON, non-@Mehabetu_aselefyah Telegram URLs, and unsafe absolute/traversal paths.
+ * Rejects malformed JSON, non-@UstazAbuzarhassenAbutolha Telegram URLs, and unsafe absolute/traversal paths.
  */
 export function validateCatalogManifest(
   rawInput: string | unknown
@@ -256,6 +257,10 @@ export function validateCatalogManifest(
       title: item.title.trim(),
       description: typeof item.description === 'string' ? item.description.trim() : undefined,
       teacherName: typeof item.teacherName === 'string' ? item.teacherName.trim() : undefined,
+      attribution:
+        typeof item.attribution === 'string' && item.attribution.trim()
+          ? item.attribution.trim()
+          : `Source: ${OFFICIAL_TELEGRAM_URL}`,
       category,
       language,
       contentType,
@@ -295,6 +300,7 @@ export function lessonToManifestEntry(lesson: SavedTelegramLesson): LocalManifes
     title: lesson.title,
     description: lesson.description || undefined,
     teacherName: lesson.teacherName || undefined,
+    attribution: lesson.attribution || `Source: ${OFFICIAL_TELEGRAM_URL}`,
     category: lesson.category,
     language: lesson.language,
     contentType: lesson.resourceType,

@@ -113,7 +113,7 @@ export default function SilsilaDetailScreen() {
   const teacherName =
     silsilaMeta?.teacherName ||
     lessons.find((l) => Boolean(l.teacherName))?.teacherName ||
-    '@Mehabetu_aselefyah';
+    '@UstazAbuzarhassenAbutolha';
 
   const completedInSeries = lessons.filter((l) => completedIds.has(l.id)).length;
   const totalInSeries = Math.max(lessons.length, silsilaMeta?.totalLessons || 0);
@@ -183,7 +183,7 @@ export default function SilsilaDetailScreen() {
     if (downloadable.length === 0) {
       Alert.alert(
         t('silsilasTab'),
-        'No pending parts have direct HTTPS download URLs yet. Tap "+ Add Lesson" to add a part from @Mehabetu_aselefyah or import local audio/PDF files from your phone.',
+        'No pending parts have direct HTTPS download URLs yet. Tap "+ Add Lesson" to add a part from @UstazAbuzarhassenAbutolha or import local audio/PDF files from your phone.',
         [
           { text: t('cancelBtn'), style: 'cancel' },
           {
@@ -231,7 +231,7 @@ export default function SilsilaDetailScreen() {
           titleEn: silsilaTitle,
           titleAr: silsilaTitle,
           titleAm: silsilaTitle,
-          teacherName: teacherName === '@Mehabetu_aselefyah' ? '' : teacherName,
+          teacherName: teacherName === '@UstazAbuzarhassenAbutolha' ? '' : teacherName,
           categoryKey: lessons[0]?.category === 'other' || !lessons[0]?.category ? 'aqeedah' : (lessons[0].category as any),
           descriptionEn: '',
           descriptionAr: '',
@@ -418,7 +418,7 @@ export default function SilsilaDetailScreen() {
             <EmptyView
               icon="albums-outline"
               title={t('noLessonsFound')}
-              subtitle="Add audio parts or PDF notes from https://t.me/Mehabetu_aselefyah to build this series."
+              subtitle="Add audio parts or PDF notes from https://t.me/UstazAbuzarhassenAbutolha to build this series."
               actionTitle={t('addLessonPartBtn')}
               onAction={() => setAddPartModalVisible(true)}
             />

@@ -118,7 +118,7 @@ function cleanDisplayTitle(msg: any, text: string, fallbackName: string): string
 
 /**
  * Parses a Telegram Desktop chat export (`result.json`) into verified
- * `@Mehabetu_aselefyah` lessons, PDFs, audio tracks, and series.
+ * `@UstazAbuzarhassenAbutolha` lessons, PDFs, audio tracks, and series.
  * Does not invent any post IDs, teachers, or titles not present in the export.
  */
 export function parseTelegramChannelExport(rawJson: string): ParsedTelegramExport {
@@ -136,7 +136,7 @@ export function parseTelegramChannelExport(rawJson: string): ParsedTelegramExpor
   const channelName =
     typeof parsed.name === 'string' && parsed.name.trim()
       ? parsed.name.trim()
-      : 'Mehabetu Aselefyah';
+      : 'Ustaz Abuzar Hassen Abutolha';
 
   const lessons: CreateTelegramLessonInput[] = [];
   const silsilaMap = new Map<string, Silsila>();
@@ -211,12 +211,12 @@ export function parseTelegramChannelExport(rawJson: string): ParsedTelegramExpor
             teacherName,
             categoryKey: safeCategory,
             descriptionEn: teacherName
-              ? `Series by ${teacherName} (@Mehabetu_aselefyah)`
-              : 'Series from @Mehabetu_aselefyah',
-            descriptionAr: teacherName || '@Mehabetu_aselefyah',
+              ? `Series by ${teacherName} (@UstazAbuzarhassenAbutolha)`
+              : 'Series from @UstazAbuzarhassenAbutolha',
+            descriptionAr: teacherName || '@UstazAbuzarhassenAbutolha',
             descriptionAm: teacherName
-              ? `በ${teacherName} የቀረበ ተከታታይ ትምህርት (@Mehabetu_aselefyah)`
-              : '@Mehabetu_aselefyah',
+              ? `በ${teacherName} የቀረበ ተከታታይ ትምህርት (@UstazAbuzarhassenAbutolha)`
+              : '@UstazAbuzarhassenAbutolha',
             telegramPostUrl: telegramUrl,
             totalLessons: 0,
             createdAt:
@@ -231,9 +231,11 @@ export function parseTelegramChannelExport(rawJson: string): ParsedTelegramExpor
     }
 
     lessons.push({
+      id: `tg_post_${msgId}`,
       telegramUrl,
       title,
       teacherName,
+      attribution: `${channelName} (${OFFICIAL_TELEGRAM_URL})`,
       category,
       language,
       description: text || fileField || '',

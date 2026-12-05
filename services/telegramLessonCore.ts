@@ -8,6 +8,7 @@ import {
 } from '../types/telegramLesson';
 import {
   isOfficialChannelTelegramUrl,
+  OFFICIAL_TELEGRAM_URL,
   validateDownloadMediaUrl,
   validateTelegramUrl,
 } from '../utils/telegramUrl';
@@ -64,7 +65,21 @@ const VALID_RESOURCE_TYPES = new Set<TelegramLessonResourceType>([
 
 const VALID_LANGUAGES = new Set<SupportedLanguage>(['en', 'ar', 'am']);
 
-function generateLessonId(): string {
+function generateLessonId(
+  preferredId?: string,
+  postId?: string,
+  existingIds?: Set<string>
+): string {
+  const cleanPreferred = preferredId?.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  if (cleanPreferred && (!existingIds || !existingIds.has(cleanPreferred))) {
+    return cleanPreferred;
+  }
+  if (postId) {
+    const deterministic = `tg_post_${postId}`;
+    if (!existingIds || !existingIds.has(deterministic)) {
+      return deterministic;
+    }
+  }
   const random = Math.random().toString(36).slice(2, 8);
   return `tg_${Date.now()}_${random}`;
 }
@@ -113,6 +128,10 @@ function sanitizeStoredLesson(raw: any): SavedTelegramLesson | null {
     normalizedUrl: urlCheck.normalizedUrl,
     title: raw.title.trim(),
     teacherName: typeof raw.teacherName === 'string' ? raw.teacherName.trim() : '',
+    attribution:
+      typeof raw.attribution === 'string' && raw.attribution.trim()
+        ? raw.attribution.trim()
+        : `Source: ${OFFICIAL_TELEGRAM_URL}`,
     category,
     language,
     description: typeof raw.description === 'string' ? raw.description.trim() : '',
@@ -191,7 +210,9 @@ export function filterTelegramLessons(
     return (
       lesson.title.toLowerCase().includes(cleanQuery) ||
       lesson.teacherName.toLowerCase().includes(cleanQuery) ||
+      (lesson.attribution ? lesson.attribution.toLowerCase().includes(cleanQuery) : false) ||
       lesson.description.toLowerCase().includes(cleanQuery) ||
+      lesson.telegramUrl.toLowerCase().includes(cleanQuery) ||
       (lesson.silsilaId ? lesson.silsilaId.toLowerCase().includes(cleanQuery) : false)
     );
   });
@@ -219,7 +240,7 @@ export function createTelegramLessonService(
     if (restrictToOfficialChannel && !isOfficialChannelTelegramUrl(rawUrl)) {
       throw new TelegramLessonError(
         'invalid_url',
-        'Only links from https://t.me/Mehabetu_aselefyah are allowed.'
+        'Only links from https://t.me/UstazAbuzarhassenAbutolha are allowed.'
       );
     }
     return urlCheck;
@@ -340,12 +361,15 @@ export function createTelegramLessonService(
         input.localAudioRelativePath || input.localPdfRelativePath
       );
 
+      const existingIds = new Set(existing.map((l) => l.id));
       const newLesson: SavedTelegramLesson = {
-        id: generateLessonId(),
+        id: generateLessonId(input.id, urlCheck.postId, existingIds),
         telegramUrl: urlCheck.originalUrl,
         normalizedUrl: urlCheck.normalizedUrl,
         title,
         teacherName: (input.teacherName || '').trim(),
+        attribution:
+          (input.attribution || '').trim() || `Source: ${OFFICIAL_TELEGRAM_URL}`,
         category,
         language,
         description: (input.description || '').trim(),
@@ -452,6 +476,10 @@ export function createTelegramLessonService(
           input.teacherName !== undefined
             ? input.teacherName.trim()
             : current.teacherName,
+        attribution:
+          input.attribution !== undefined
+            ? input.attribution.trim() || `Source: ${OFFICIAL_TELEGRAM_URL}`
+            : current.attribution,
         category: nextCategory,
         language: nextLanguage,
         description:

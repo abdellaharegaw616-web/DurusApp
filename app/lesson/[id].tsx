@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Button } from '@/components/Button';
 import { LessonCard } from '@/components/LessonCard';
+import { MediaDownloadControls } from '@/components/MediaDownloadControls';
 import { ErrorView } from '@/components/StateViews';
 
 import { Palette } from '@/constants/Colors';
@@ -339,6 +340,33 @@ export default function LessonDetailsScreen() {
             onPress={() => openTelegramPost(lesson.telegramPostUrl)}
             style={styles.secondaryMediaBtn}
           />
+
+          {savedTg && (savedTg.resourceType === 'audio' || lesson.media.hasAudio) && (
+            <MediaDownloadControls
+              lesson={savedTg}
+              mediaType="audio"
+              activePlayingLessonId={isPlaying ? currentLesson?.id : null}
+              onStatusChanged={loadLessonData}
+              onOpenDownloaded={handleStartAudio}
+            />
+          )}
+
+          {savedTg &&
+            (savedTg.resourceType === 'pdf' ||
+              savedTg.resourceType === 'book' ||
+              lesson.media.hasPdf) && (
+              <MediaDownloadControls
+                lesson={savedTg}
+                mediaType="pdf"
+                onStatusChanged={loadLessonData}
+                onOpenDownloaded={async () => {
+                  const rel = savedTg.localPdfRelativePath || lesson.localPdfPath;
+                  if (rel) {
+                    await storageService.openLocalPdfFile(rel, undefined, title);
+                  }
+                }}
+              />
+            )}
         </View>
 
         {/* Teacher Card */}
@@ -356,7 +384,7 @@ export default function LessonDetailsScreen() {
         <View style={styles.aboutCard}>
           <Text style={styles.aboutTitle}>{t('aboutLesson')}</Text>
           <Text style={styles.aboutDescription}>
-            {description || 'Saved from @Mehabetu_aselefyah for offline study.'}
+            {description || 'Saved from @UstazAbuzarhassenAbutolha for offline study.'}
           </Text>
 
           {/* Scriptural Excerpt Quote Box */}

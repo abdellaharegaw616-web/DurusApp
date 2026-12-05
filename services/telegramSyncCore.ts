@@ -28,12 +28,12 @@ export interface TelegramSyncState {
 
 export const INITIAL_SYNC_STATE: TelegramSyncState = {
   officialChannelUrl: OFFICIAL_TELEGRAM_URL,
-  channelTitle: '@Mehabetu_aselefyah',
+  channelTitle: '@UstazAbuzarhassenAbutolha',
   lastSyncAt: null,
   lastSyncedMessageId: 0,
   lastSyncStatus: 'idle',
   lastSyncMessage:
-    'Ready to sync via @Mehabetu_aselefyah Telegram Desktop export (result.json) or verified manifest.',
+    'Ready to sync via @UstazAbuzarhassenAbutolha Telegram Desktop export (result.json) or verified manifest.',
   discoveredPostCount: 0,
 };
 

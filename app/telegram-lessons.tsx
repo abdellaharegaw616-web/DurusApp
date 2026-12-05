@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { ScholarBannerCard } from '@/components/ScholarBannerCard';
 import { SearchInput } from '@/components/SearchInput';
 import { EmptyView, ErrorView, LoadingView } from '@/components/StateViews';
 import { TelegramLessonModal } from '@/components/TelegramLessonModal';
@@ -431,6 +432,8 @@ export default function TelegramLessonsScreen() {
             <Ionicons name="open-outline" size={14} color={Palette.forestGreen} />
           </TouchableOpacity>
         </View>
+
+        <ScholarBannerCard compact lessonCount={lessons.length} />
 
         {actionFeedback && (
           <View style={styles.feedbackBar}>

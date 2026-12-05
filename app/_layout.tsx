@@ -155,6 +155,20 @@ function RootLayoutNav() {
               presentation: 'card',
             }}
           />
+          <Stack.Screen
+            name="scholar/index"
+            options={{
+              headerShown: false,
+              presentation: 'card',
+            }}
+          />
+          <Stack.Screen
+            name="fatwa"
+            options={{
+              headerShown: false,
+              presentation: 'card',
+            }}
+          />
           <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
         </Stack>
       </View>

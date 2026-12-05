@@ -156,9 +156,11 @@ export const localManifestService = {
 
       try {
         const saved = await telegramLessonService.saveLesson({
+          id: entry.id,
           telegramUrl: entry.telegramPostUrl,
           title: entry.title,
           teacherName: entry.teacherName,
+          attribution: entry.attribution,
           category: entry.category,
           language: entry.language,
           description: entry.description,
@@ -198,7 +200,7 @@ export const localManifestService = {
 
   /**
    * Imports a Telegram Desktop chat export (`result.json`) into the local
-   * `@Mehabetu_aselefyah` catalog without overwriting or duplicating existing items.
+   * `@UstazAbuzarhassenAbutolha` catalog without overwriting or duplicating existing items.
    */
   async importTelegramChannelExport(rawJson: string): Promise<{
     success: boolean;
@@ -229,7 +231,7 @@ export const localManifestService = {
     for (const entry of parsed.lessons) {
       const idMatch = entry.telegramUrl.match(/\/(\d+)$/);
       const canonical = idMatch
-        ? `https://t.me/mehabetu_aselefyah/${idMatch[1]}`
+        ? `https://t.me/ustazabuzarhassenabutolha/${idMatch[1]}`
         : entry.telegramUrl.toLowerCase();
       if (existingUrls.has(canonical)) {
         skippedDuplicates++;

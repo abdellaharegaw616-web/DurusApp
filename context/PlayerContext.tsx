@@ -227,7 +227,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const categoryKey: CategoryKey = validCategories.has(savedLesson.category as CategoryKey)
       ? (savedLesson.category as CategoryKey)
       : 'aqeedah';
-    const teacherName = savedLesson.teacherName || '@Mehabetu_aselefyah';
+    const teacherName = savedLesson.teacherName || '@UstazAbuzarhassenAbutolha';
 
     const adaptedLesson: Lesson = {
       id: savedLesson.id,
@@ -243,9 +243,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         nameEn: teacherName,
         nameAr: teacherName,
         nameAm: teacherName,
-        roleEn: 'Telegram Channel (@Mehabetu_aselefyah)',
-        roleAr: 'قناة التيليجرام (@Mehabetu_aselefyah)',
-        roleAm: 'የቴሌግራም ቻናል (@Mehabetu_aselefyah)',
+        roleEn: 'Telegram Channel (@UstazAbuzarhassenAbutolha)',
+        roleAr: 'قناة التيليجرام (@UstazAbuzarhassenAbutolha)',
+        roleAm: 'የቴሌግራም ቻናል (@UstazAbuzarhassenAbutolha)',
         bioEn: '',
         bioAr: '',
         bioAm: '',

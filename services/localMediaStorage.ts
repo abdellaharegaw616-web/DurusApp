@@ -1,6 +1,7 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
+import { validateMediaBinarySignature } from './downloadQueueCore';
 import { isSafeRelativeLocalPath } from './localManifestCore';
 
 export const LOCAL_ROOT_DIR = 'durus_local';
@@ -142,6 +143,24 @@ export const localMediaStorage = {
       }
 
       const sourceFile = picked.result;
+      const expectedMediaType: 'audio' | 'pdf' | null =
+        kind === 'audio' ? 'audio' : kind === 'pdf' || kind === 'book' ? 'pdf' : null;
+
+      if (expectedMediaType) {
+        const preCheck = validateMediaBinarySignature({
+          expectedMediaType,
+          filename: sourceFile.name || '',
+          mimeType: sourceFile.type,
+        });
+        if (!preCheck.valid) {
+          return {
+            canceled: false,
+            success: false,
+            error: preCheck.reason || 'Unsupported file format.',
+          };
+        }
+      }
+
       const safeId = lessonId.replace(/[^a-zA-Z0-9_-]/g, '_');
       const ext = sanitizeExtension(sourceFile.name || '', kind);
       const filename = `${safeId}${ext}`;
@@ -168,6 +187,37 @@ export const localMediaStorage = {
           success: false,
           error: 'Imported file verification failed: copied file is empty or unreadable.',
         };
+      }
+
+      if (expectedMediaType) {
+        let headerBytes: Uint8Array | null = null;
+        try {
+          const handle = destinationFile.open(FileMode.ReadOnly);
+          try {
+            headerBytes = handle.readBytesSync(16);
+          } finally {
+            handle.close();
+          }
+        } catch {
+          // Skip magic-byte check if platform handle read is unavailable
+        }
+
+        const sigCheck = validateMediaBinarySignature({
+          expectedMediaType,
+          filename,
+          sizeBytes: destinationFile.size,
+          headerBytes,
+        });
+        if (!sigCheck.valid) {
+          try {
+            if (destinationFile.exists) destinationFile.delete();
+          } catch {}
+          return {
+            canceled: false,
+            success: false,
+            error: sigCheck.reason || 'Imported file failed content verification.',
+          };
+        }
       }
 
       return {

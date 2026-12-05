@@ -42,7 +42,7 @@ export const MEDIA_CONSTRAINTS: Record<
   },
 };
 
-export const OFFICIAL_TELEGRAM_CHANNEL = 'https://t.me/Mehabetu_aselefyah';
+export const OFFICIAL_TELEGRAM_CHANNEL = 'https://t.me/UstazAbuzarhassenAbutolha';
 
 export function validateTelegramUrl(url: string | null | undefined): {
   valid: boolean;
@@ -61,7 +61,7 @@ export function validateTelegramUrl(url: string | null | undefined): {
       valid: false,
       normalized: null,
       error:
-        'Telegram URL must start with https://t.me/ followed by a valid channel or post path (e.g. https://t.me/Mehabetu_aselefyah/123).',
+        'Telegram URL must start with https://t.me/ followed by a valid channel or post path (e.g. https://t.me/UstazAbuzarhassenAbutolha/123).',
     };
   }
 

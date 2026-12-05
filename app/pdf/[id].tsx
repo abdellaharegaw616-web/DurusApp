@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ErrorView } from '@/components/StateViews';
+import { MediaDownloadControls } from '@/components/MediaDownloadControls';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { downloadQueueService } from '@/services/downloadQueueService';
@@ -397,6 +398,15 @@ export default function PdfViewerScreen() {
         </View>
 
         {/* Action Buttons Toolbar */}
+        {savedTg && (
+          <MediaDownloadControls
+            lesson={savedTg}
+            mediaType="pdf"
+            onStatusChanged={loadPdfLesson}
+            onOpenDownloaded={handleOpenNativePdf}
+          />
+        )}
+
         <View style={styles.bottomActions}>
           {isDownloaded ? (
             <>
@@ -420,7 +430,7 @@ export default function PdfViewerScreen() {
                 <Text style={styles.downloadBtnText}>Remove Local File</Text>
               </TouchableOpacity>
             </>
-          ) : (
+          ) : !savedTg ? (
             <TouchableOpacity
               style={styles.downloadBtn}
               onPress={handleDownload}
@@ -437,7 +447,7 @@ export default function PdfViewerScreen() {
                 {isDownloading ? 'Downloading...' : t('downloadPdf')}
               </Text>
             </TouchableOpacity>
-          )}
+          ) : null}
 
           <TouchableOpacity
             style={styles.telegramBtn}

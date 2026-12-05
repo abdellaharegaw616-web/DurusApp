@@ -29,6 +29,7 @@ const ALLOWED_AUDIO_EXTENSIONS = new Set([
   '.ogg',
   '.opus',
   '.wav',
+  '.flac',
 ]);
 
 export function canStartDownloadOnNetwork(params: {
@@ -123,6 +124,92 @@ export function validateDownloadedFileIntegrity(params: {
       return {
         valid: false,
         reason: 'Verification failed: file extension does not match supported audio formats.',
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+export function validateMediaBinarySignature(params: {
+  expectedMediaType: 'audio' | 'pdf';
+  filename?: string;
+  mimeType?: string | null;
+  sizeBytes?: number;
+  headerBytes?: Uint8Array | null;
+}): { valid: boolean; reason?: string } {
+  const name = (params.filename || '').trim().toLowerCase();
+  const mime = (params.mimeType || '').trim().toLowerCase();
+  const hasExt = /\.[a-z0-9]{1,8}$/.test(name);
+
+  if (params.expectedMediaType === 'pdf') {
+    if (hasExt && !name.endsWith('.pdf')) {
+      return {
+        valid: false,
+        reason: 'Invalid file format: expected a .pdf Kitab or document file.',
+      };
+    }
+    if (mime && mime !== 'application/pdf' && mime !== 'application/octet-stream') {
+      return {
+        valid: false,
+        reason: `Unsupported PDF MIME type (${mime}). Select a valid PDF document.`,
+      };
+    }
+  } else {
+    if (hasExt) {
+      const validExt = Array.from(ALLOWED_AUDIO_EXTENSIONS).some((ext) =>
+        name.endsWith(ext)
+      );
+      if (!validExt) {
+        return {
+          valid: false,
+          reason:
+            'Invalid audio format: supported extensions are .mp3, .m4a, .aac, .ogg, .opus, .wav, and .flac.',
+        };
+      }
+    }
+    if (
+      mime &&
+      !mime.startsWith('audio/') &&
+      mime !== 'application/ogg' &&
+      mime !== 'application/octet-stream' &&
+      mime !== 'video/mp4'
+    ) {
+      return {
+        valid: false,
+        reason: `Unsupported audio MIME type (${mime}). Select a valid audio recording.`,
+      };
+    }
+  }
+
+  if (params.sizeBytes !== undefined && params.sizeBytes <= 0) {
+    return {
+      valid: false,
+      reason: 'File verification failed: selected file is empty (0 bytes).',
+    };
+  }
+
+  if (params.headerBytes && params.headerBytes.length > 0) {
+    const asciiHead = String.fromCharCode(...Array.from(params.headerBytes.slice(0, 16)))
+      .trimStart()
+      .toLowerCase();
+
+    if (params.expectedMediaType === 'pdf') {
+      if (!asciiHead.includes('%pdf-')) {
+        return {
+          valid: false,
+          reason: 'Invalid PDF file: missing %PDF- header signature.',
+        };
+      }
+    } else if (
+      asciiHead.startsWith('%pdf-') ||
+      asciiHead.startsWith('<!doc') ||
+      asciiHead.startsWith('<html') ||
+      asciiHead.startsWith('<?xml')
+    ) {
+      return {
+        valid: false,
+        reason: 'Invalid audio file: received a document or HTML error page instead of audio.',
       };
     }
   }

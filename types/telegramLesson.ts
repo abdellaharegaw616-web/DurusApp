@@ -8,12 +8,14 @@ export type TelegramLessonCategory = CategoryKey | 'other';
 
 export interface SavedTelegramLesson {
   id: string;
-  /** Original verified Telegram URL from https://t.me/Mehabetu_aselefyah */
+  /** Original verified Telegram URL from https://t.me/UstazAbuzarhassenAbutolha */
   telegramUrl: string;
   /** Canonicalized URL used for duplicate detection */
   normalizedUrl: string;
   title: string;
   teacherName: string;
+  /** Scholar / channel source attribution stored alongside each catalog entry */
+  attribution?: string;
   category: TelegramLessonCategory;
   language: SupportedLanguage;
   description: string;
@@ -37,9 +39,12 @@ export interface SavedTelegramLesson {
 }
 
 export interface CreateTelegramLessonInput {
+  /** Optional stable lesson ID (e.g. from local JSON catalog import or deterministic post ID) */
+  id?: string;
   telegramUrl: string;
   title: string;
   teacherName?: string;
+  attribution?: string;
   category: TelegramLessonCategory;
   language?: SupportedLanguage;
   description?: string;
@@ -57,6 +62,7 @@ export interface UpdateTelegramLessonInput {
   telegramUrl?: string;
   title?: string;
   teacherName?: string;
+  attribution?: string;
   category?: TelegramLessonCategory;
   language?: SupportedLanguage;
   description?: string;

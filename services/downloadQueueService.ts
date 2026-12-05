@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DownloadTask, File } from 'expo-file-system';
+import { DownloadTask, File, FileMode } from 'expo-file-system';
 import { Platform } from 'react-native';
 import {
   buildSafeMediaFilename,
@@ -11,6 +11,7 @@ import {
   QueueJobStatus,
   selectNextQueuedJobs,
   validateDownloadedFileIntegrity,
+  validateMediaBinarySignature,
 } from './downloadQueueCore';
 import { localMediaStorage } from './localMediaStorage';
 import { DOWNLOAD_JOBS_KEY } from './localProgressCore';
@@ -481,7 +482,28 @@ export const downloadQueueService = {
       filename: job.filename,
     });
 
-    if (!integrity.valid) {
+    let sigCheck: { valid: boolean; reason?: string } = { valid: true };
+    if (integrity.valid) {
+      let headerBytes: Uint8Array | null = null;
+      try {
+        const handle = result.open(FileMode.ReadOnly);
+        try {
+          headerBytes = handle.readBytesSync(16);
+        } finally {
+          handle.close();
+        }
+      } catch {
+        // Ignore if file handle inspection is unsupported in current mock/runtime
+      }
+      sigCheck = validateMediaBinarySignature({
+        expectedMediaType: job.mediaType,
+        filename: job.filename,
+        sizeBytes: result.size ?? undefined,
+        headerBytes,
+      });
+    }
+
+    if (!integrity.valid || !sigCheck.valid) {
       if (destinationFile.exists) {
         try {
           destinationFile.delete();
@@ -490,7 +512,10 @@ export const downloadQueueService = {
       await upsertJob({
         ...job,
         status: 'failed',
-        errorMessage: integrity.reason || 'File integrity verification failed.',
+        errorMessage:
+          sigCheck.reason ||
+          integrity.reason ||
+          'File integrity verification failed.',
         updatedAt: new Date().toISOString(),
       });
       this.pumpQueue();

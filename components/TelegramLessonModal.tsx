@@ -29,6 +29,7 @@ import {
 import { openOfficialTelegram } from '@/utils/openTelegram';
 import {
   isOfficialChannelTelegramUrl,
+  OFFICIAL_TELEGRAM_URL,
   validateDownloadMediaUrl,
   validateTelegramUrl,
 } from '@/utils/telegramUrl';
@@ -202,7 +203,7 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
       return;
     }
     if (!isOfficialChannelTelegramUrl(telegramUrl)) {
-      setFormError('Only links from https://t.me/Mehabetu_aselefyah are allowed.');
+      setFormError('Only links from https://t.me/UstazAbuzarhassenAbutolha are allowed.');
       return;
     }
 
@@ -228,6 +229,11 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
           telegramUrl: urlValidation.originalUrl,
           title: title.trim(),
           teacherName: teacherName.trim(),
+          attribution:
+            editingLesson?.attribution ||
+            (teacherName.trim()
+              ? `${teacherName.trim()} • ${OFFICIAL_TELEGRAM_URL}`
+              : `Source: ${OFFICIAL_TELEGRAM_URL}`),
           category,
           language: lessonLanguage,
           description: description.trim(),
@@ -317,7 +323,7 @@ const TelegramLessonFormBody: React.FC<TelegramLessonFormBodyProps> = ({
               <Text style={styles.fieldErrorText}>{urlCheck.errorMessage}</Text>
             ) : !isOfficialChannel ? (
               <Text style={styles.fieldErrorText}>
-                Only links from https://t.me/Mehabetu_aselefyah are allowed.
+                Only links from https://t.me/UstazAbuzarhassenAbutolha are allowed.
               </Text>
             ) : (
               <Text style={styles.helperText}>{t('telegramUrlHelper')}</Text>

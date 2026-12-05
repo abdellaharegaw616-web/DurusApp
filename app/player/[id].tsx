@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ErrorView } from '@/components/StateViews';
+import { MediaDownloadControls } from '@/components/MediaDownloadControls';
 import { Palette } from '@/constants/Colors';
 import { Typography, Spacing } from '@/constants/Theme';
 import { lessonService } from '@/services/lessonService';
@@ -202,7 +203,7 @@ export default function AudioPlayerScreen() {
         </View>
         <ErrorView
           title="No Audio Loaded"
-          message="Save an audio lesson from https://t.me/Mehabetu_aselefyah to play offline."
+          message="Save an audio lesson from https://t.me/UstazAbuzarhassenAbutolha to play offline."
           onRetry={() => router.push('/telegram-lessons' as any)}
         />
       </SafeAreaView>
@@ -396,55 +397,63 @@ export default function AudioPlayerScreen() {
 
         {/* Companion Actions */}
         <View style={styles.companionActions}>
-          {/* Audio Offline Download / Verified Card */}
-          <View style={styles.companionCard}>
-            <Ionicons
-              name={
-                isDownloaded
-                  ? 'checkmark-circle'
-                  : isDownloading
-                  ? 'cloud-download'
-                  : 'cloud-download-outline'
-              }
-              size={22}
-              color={isDownloaded ? Palette.gold : Palette.white}
+          {/* Live Audio Offline Download / Import / Verified Card */}
+          {savedTg ? (
+            <MediaDownloadControls
+              lesson={savedTg}
+              mediaType="audio"
+              darkSurface={true}
+              activePlayingLessonId={isPlaying ? currentLesson?.id : null}
+              onStatusChanged={async () => {
+                await loadAudioLesson();
+                const updated = await lessonService.getLessonByIdAsync(activeLesson.id);
+                if (updated?.localAudioPath) {
+                  await playLesson(updated, true);
+                }
+              }}
+              onOpenDownloaded={async () => {
+                const updated = await lessonService.getLessonByIdAsync(activeLesson.id);
+                if (updated) await playLesson(updated, true);
+              }}
             />
-            <View style={styles.companionTextWrap}>
-              <Text style={styles.companionTitle}>
-                {isDownloaded
-                  ? 'Verified Offline Audio'
-                  : isDownloading
-                  ? 'Downloading & Verifying...'
-                  : 'Download Audio for Offline'}
-              </Text>
-              <Text style={styles.companionSub}>
-                {isDownloaded
-                  ? 'Saved safely to local device storage'
-                  : isDownloading
-                  ? 'Verifying file integrity...'
-                  : `${activeLesson.media.audioFileSize} • Listen anywhere without data`}
-              </Text>
+          ) : (
+            <View style={styles.companionCard}>
+              <Ionicons
+                name={isDownloaded ? 'checkmark-circle' : 'cloud-download-outline'}
+                size={22}
+                color={isDownloaded ? Palette.gold : Palette.white}
+              />
+              <View style={styles.companionTextWrap}>
+                <Text style={styles.companionTitle}>
+                  {isDownloaded ? t('downloadedBadge') : t('notDownloadedBadge')}
+                </Text>
+                <Text style={styles.companionSub}>
+                  {isDownloaded
+                    ? 'Saved safely to local device storage'
+                    : `${activeLesson.media.audioFileSize} • Open Telegram Lessons to download`}
+                </Text>
+              </View>
+              {isDownloaded ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={handleDeleteAudio}
+                  style={styles.actionIconBtn}
+                  accessibilityLabel="Remove downloaded audio"
+                >
+                  <Ionicons name="trash-outline" size={18} color="#EF4444" />
+                </TouchableOpacity>
+              ) : !isDownloading ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={handleDownloadAudio}
+                  style={styles.actionIconBtn}
+                  accessibilityLabel="Download audio"
+                >
+                  <Ionicons name="arrow-down-circle" size={22} color={Palette.gold} />
+                </TouchableOpacity>
+              ) : null}
             </View>
-            {isDownloaded ? (
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={handleDeleteAudio}
-                style={styles.actionIconBtn}
-                accessibilityLabel="Remove downloaded audio"
-              >
-                <Ionicons name="trash-outline" size={18} color="#EF4444" />
-              </TouchableOpacity>
-            ) : !isDownloading ? (
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={handleDownloadAudio}
-                style={styles.actionIconBtn}
-                accessibilityLabel="Download audio"
-              >
-                <Ionicons name="arrow-down-circle" size={22} color={Palette.gold} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
+          )}
 
           {activeLesson.media.hasPdf && (
             <TouchableOpacity

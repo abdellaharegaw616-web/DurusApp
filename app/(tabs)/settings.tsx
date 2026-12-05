@@ -20,6 +20,7 @@ import { AppHeader } from '@/components/AppHeader';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button } from '@/components/Button';
 import { Palette } from '@/constants/Colors';
+import { SHEIKH_ABU_DHAR_SCHOLAR } from '@/constants/scholar';
 import { Spacing, Typography } from '@/constants/Theme';
 import { useBookmarks } from '@/context/BookmarkContext';
 import { useLanguage } from '@/i18n/LanguageContext';
@@ -106,7 +107,7 @@ export default function SettingsScreen() {
       await loadLocalStats();
       Alert.alert(
         res.channelName || 'Telegram Export',
-        `Imported ${res.importedSilsilas} series and ${res.importedLessons} lessons from @Mehabetu_aselefyah (${res.skippedDuplicates} duplicates skipped).`
+        `Imported ${res.importedSilsilas} series and ${res.importedLessons} lessons from @UstazAbuzarhassenAbutolha (${res.skippedDuplicates} duplicates skipped).`
       );
     } catch (err: any) {
       Alert.alert(t('errorTitle'), err?.message || 'Could not import Telegram export.');
@@ -361,6 +362,36 @@ export default function SettingsScreen() {
             <View style={styles.innerDivider} />
 
             <TouchableOpacity
+              onPress={() => router.push('/scholar' as any)}
+              style={styles.actionCardRow}
+              accessibilityRole="button"
+              accessibilityLabel={SHEIKH_ABU_DHAR_SCHOLAR.displayName}
+            >
+              <View style={styles.actionIconTitle}>
+                <Ionicons name="mic-outline" size={20} color={Palette.forestGreen} />
+                <Text style={styles.actionCardText}>{SHEIKH_ABU_DHAR_SCHOLAR.nameAm}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Palette.mutedText} />
+            </TouchableOpacity>
+
+            <View style={styles.innerDivider} />
+
+            <TouchableOpacity
+              onPress={() => router.push('/fatwa' as any)}
+              style={styles.actionCardRow}
+              accessibilityRole="button"
+              accessibilityLabel={t('fatwaArchiveTitle')}
+            >
+              <View style={styles.actionIconTitle}>
+                <Ionicons name="help-circle-outline" size={20} color={Palette.forestGreen} />
+                <Text style={styles.actionCardText}>{t('fatwaArchiveTitle')}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Palette.mutedText} />
+            </TouchableOpacity>
+
+            <View style={styles.innerDivider} />
+
+            <TouchableOpacity
               onPress={handleResetBookmarks}
               style={styles.actionCardRow}
               accessibilityRole="button"
@@ -386,11 +417,15 @@ export default function SettingsScreen() {
                 <Ionicons name="paper-plane" size={24} color={Palette.white} />
               </View>
               <View style={styles.telegramInfo}>
-                <Text style={styles.telegramTitle}>Mehabetu Aselefyah | መሓበቱ አሰለፍያህ</Text>
+                <Text style={styles.telegramTitle}>
+                  {SHEIKH_ABU_DHAR_SCHOLAR.dualHeaderTitle}
+                </Text>
                 <Text style={styles.telegramUrl}>{OFFICIAL_TELEGRAM_URL}</Text>
               </View>
             </View>
-            <Text style={styles.telegramSub}>{t('telegramSub')}</Text>
+            <Text style={styles.telegramSub}>
+              {SHEIKH_ABU_DHAR_SCHOLAR.officialBioAr}
+            </Text>
             <Button
               title={t('telegramButtonText')}
               variant="telegram"
@@ -495,7 +530,7 @@ export default function SettingsScreen() {
             <TextInput
               style={[styles.authInput, { height: 140, textAlignVertical: 'top' }]}
               multiline
-              placeholder='{"manifestVersion": 1, "officialChannelUrl": "https://t.me/Mehabetu_aselefyah", "lessons": []}'
+              placeholder='{"manifestVersion": 1, "officialChannelUrl": "https://t.me/UstazAbuzarhassenAbutolha", "lessons": []}'
               placeholderTextColor={Palette.mutedText}
               value={manifestInput}
               onChangeText={setManifestInput}

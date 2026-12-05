@@ -20,6 +20,7 @@ import { AppHeader } from '@/components/AppHeader';
 import { Button } from '@/components/Button';
 import { EmptyView } from '@/components/StateViews';
 import { TelegramBanner } from '@/components/TelegramBanner';
+import { SAMPLE_CATEGORIES } from '@/constants/sampleData';
 import { Palette } from '@/constants/Colors';
 import { Spacing, Typography } from '@/constants/Theme';
 import { usePlayer } from '@/context/PlayerContext';
@@ -51,6 +52,7 @@ export default function DownloadsScreen() {
   const [totalUsedLabel, setTotalUsedLabel] = useState<string>('0.0 MB');
   const [wifiOnly, setWifiOnly] = useState<boolean>(true);
   const [filterType, setFilterType] = useState<DownloadFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
   const [manifestModalVisible, setManifestModalVisible] = useState(false);
   const [manifestJsonInput, setManifestJsonInput] = useState('');
@@ -89,14 +91,27 @@ export default function DownloadsScreen() {
     : 'N/A';
 
   const downloadedItems = lessons.filter((l) => l.downloadStatus === 'downloaded');
-  const pendingTelegramDownloads = lessons.filter(
-    (l) =>
-      l.downloadStatus !== 'downloaded' &&
-      (Boolean(l.mediaUrl) || l.downloadStatus === 'failed' || l.downloadStatus === 'downloading')
-  );
+  const downloadedAudioCount = downloadedItems.filter((l) => l.resourceType === 'audio').length;
+  const downloadedPdfCount = downloadedItems.filter(
+    (l) => l.resourceType === 'pdf' || l.resourceType === 'book'
+  ).length;
+  const pendingTelegramDownloads = lessons.filter((l) => {
+    if (l.downloadStatus === 'downloaded') return false;
+    if (categoryFilter !== 'all' && l.category !== categoryFilter) return false;
+    if (filterType === 'audio') return l.resourceType === 'audio';
+    if (filterType === 'pdf') return l.resourceType === 'pdf' || l.resourceType === 'book';
+    return (
+      l.resourceType === 'audio' ||
+      l.resourceType === 'pdf' ||
+      l.resourceType === 'book' ||
+      Boolean(l.mediaUrl) ||
+      l.downloadStatus === 'failed'
+    );
+  });
   const activeQueueJobs = queueJobs.filter((j) => j.status !== 'completed');
 
   const filteredDownloaded = downloadedItems.filter((item) => {
+    if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
     if (filterType === 'all') return true;
     if (filterType === 'audio') return item.resourceType === 'audio';
     if (filterType === 'pdf') return item.resourceType === 'pdf' || item.resourceType === 'book';
@@ -158,6 +173,30 @@ export default function DownloadsScreen() {
       await loadAll();
       Alert.alert(t('notDownloadedBadge'), res.error || 'Could not open PDF.');
     }
+  };
+
+  const handleImportPendingFile = async (item: SavedTelegramLesson) => {
+    const isPdf = item.resourceType === 'pdf' || item.resourceType === 'book';
+    const kind = isPdf ? (item.resourceType === 'book' ? 'book' : 'pdf') : 'audio';
+    const picked = await localMediaStorage.pickAndCopyAuthorizedFile(kind, item.id);
+    if (picked.canceled) return;
+    if (!picked.success || !picked.relativePath) {
+      Alert.alert(t('errorTitle'), picked.error || 'Could not import local file.');
+      return;
+    }
+    await telegramLessonService.updateDownloadState(item.id, {
+      downloadStatus: 'downloaded',
+      downloadProgress: 1,
+      localAudioRelativePath: !isPdf ? picked.relativePath : undefined,
+      localPdfRelativePath: isPdf ? picked.relativePath : undefined,
+      localFilename: picked.originalName || `${item.id}.${isPdf ? 'pdf' : 'mp3'}`,
+      fileSizeBytes: picked.sizeBytes,
+      downloadError: undefined,
+      downloadedAt: new Date().toISOString(),
+    });
+    const all = await telegramLessonService.loadLessons();
+    await localManifestService.syncManifestWithSavedLessons(all);
+    await loadAll();
   };
 
   const handleDownloadTelegramItem = async (item: SavedTelegramLesson) => {
@@ -227,19 +266,15 @@ export default function DownloadsScreen() {
           </View>
         </View>
 
-        {/* Storage Usage & Wi-Fi Policy Card */}
+        {/* Storage Usage Card (Matches Sample App Layout) */}
         <View style={styles.storageCard}>
           <View style={styles.storageHeaderRow}>
-            <View style={styles.storageInfoLeft}>
-              <Ionicons name="hardware-chip-outline" size={18} color={Palette.forestGreen} />
-              <Text style={styles.storageLabel}>
-                {t('storageUsed')}: <Text style={styles.storageVal}>{totalUsedLabel}</Text>
-              </Text>
-            </View>
+            <Text style={styles.storageLabel}>{t('storageUsed')}</Text>
             <Text style={styles.storageFree}>
               {t('freeSpace')}: {availableGb} GB
             </Text>
           </View>
+          <Text style={styles.storageBigNum}>{totalUsedLabel}</Text>
           <View style={styles.storageBarBg}>
             <View
               style={[
@@ -248,62 +283,132 @@ export default function DownloadsScreen() {
               ]}
             />
           </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginTop: Spacing.sm,
-              paddingTop: Spacing.xs + 2,
-              borderTopWidth: 1,
-              borderTopColor: '#F3F4F6',
-            }}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-              <Ionicons name="wifi-outline" size={16} color={Palette.forestGreen} />
-              <Text style={styles.storageLabel}>{t('wifiOnlyLabel')}</Text>
-            </View>
-            <Switch
-              value={wifiOnly}
-              onValueChange={async (val) => {
-                setWifiOnly(val);
-                await downloadQueueService.setWifiOnly(val);
-                await loadAll();
-              }}
-              trackColor={{ false: '#D1D5DB', true: '#86EFAC' }}
-              thumbColor={wifiOnly ? Palette.forestGreen : '#F9FAFB'}
-            />
-          </View>
+          <Text style={styles.storageSummarySub}>
+            {downloadedAudioCount} lessons • {downloadedPdfCount} PDF ready for offline use
+          </Text>
         </View>
 
-        {/* Filter Chips */}
+        {/* Audio / PDF Books Switcher matching Sample App */}
+        <View style={styles.segmentBox}>
+          <TouchableOpacity
+            onPress={() => setFilterType(filterType === 'audio' ? 'all' : 'audio')}
+            style={[
+              styles.segmentPill,
+              (filterType === 'audio' || filterType === 'all') && styles.segmentPillActive,
+            ]}
+          >
+            <Ionicons
+              name="musical-notes-outline"
+              size={15}
+              color={
+                filterType === 'audio' || filterType === 'all'
+                  ? Palette.white
+                  : Palette.forestGreen
+              }
+            />
+            <Text
+              style={[
+                styles.segmentPillText,
+                (filterType === 'audio' || filterType === 'all') && styles.segmentPillTextActive,
+              ]}
+            >
+              {t('resourceAudio')} ({downloadedAudioCount})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setFilterType(filterType === 'pdf' ? 'all' : 'pdf')}
+            style={[styles.segmentPill, filterType === 'pdf' && styles.segmentPillActive]}
+          >
+            <Ionicons
+              name="document-text-outline"
+              size={15}
+              color={filterType === 'pdf' ? Palette.white : Palette.forestGreen}
+            />
+            <Text
+              style={[
+                styles.segmentPillText,
+                filterType === 'pdf' && styles.segmentPillTextActive,
+              ]}
+            >
+              PDF Books ({downloadedPdfCount})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Download on Wi-Fi only card */}
+        <View style={styles.wifiCard}>
+          <Ionicons name="wifi-outline" size={20} color={Palette.forestGreen} />
+          <View style={styles.wifiTextWrap}>
+            <Text style={styles.wifiTitle}>{t('wifiOnlyLabel')}</Text>
+            <Text style={styles.wifiSub}>{t('wifiOnlySub')}</Text>
+          </View>
+          <Switch
+            value={wifiOnly}
+            onValueChange={async (val) => {
+              setWifiOnly(val);
+              await downloadQueueService.setWifiOnly(val);
+              await loadAll();
+            }}
+            trackColor={{ false: '#D1D5DB', true: '#86EFAC' }}
+            thumbColor={wifiOnly ? Palette.forestGreen : '#F9FAFB'}
+          />
+        </View>
+
+        {/* Category & Queue Filter Chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
           style={styles.filterScroll}
         >
-          {[
-            { key: 'all' as const, label: t('filterAll') },
-            { key: 'audio' as const, label: t('filterAudio') },
-            { key: 'pdf' as const, label: t('filterPdf') },
-            { key: 'queue' as const, label: `${t('queueTitle')} (${activeQueueJobs.length})` },
-          ].map((f) => (
-            <TouchableOpacity
-              key={f.key}
-              onPress={() => setFilterType(f.key)}
-              style={[styles.filterChip, filterType === f.key && styles.filterChipActive]}
+          <TouchableOpacity
+            onPress={() => {
+              setFilterType('all');
+              setCategoryFilter('all');
+            }}
+            style={[
+              styles.filterChip,
+              filterType === 'all' && categoryFilter === 'all' && styles.filterChipActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.filterChipText,
+                filterType === 'all' && categoryFilter === 'all' && styles.filterChipTextActive,
+              ]}
             >
-              <Text
-                style={[
-                  styles.filterChipText,
-                  filterType === f.key && styles.filterChipTextActive,
-                ]}
+              {t('filterAll')}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setFilterType('queue')}
+            style={[styles.filterChip, filterType === 'queue' && styles.filterChipActive]}
+          >
+            <Text
+              style={[
+                styles.filterChipText,
+                filterType === 'queue' && styles.filterChipTextActive,
+              ]}
+            >
+              {t('queueTitle')} ({activeQueueJobs.length})
+            </Text>
+          </TouchableOpacity>
+          {SAMPLE_CATEGORIES.map((cat) => {
+            const active = categoryFilter === cat.key;
+            return (
+              <TouchableOpacity
+                key={cat.key}
+                onPress={() => setCategoryFilter(active ? 'all' : cat.key)}
+                style={[styles.filterChip, active && styles.filterChipActive]}
               >
-                {f.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <Text
+                  style={[styles.filterChipText, active && styles.filterChipTextActive]}
+                >
+                  {cat.titleEn}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
 
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -385,7 +490,7 @@ export default function DownloadsScreen() {
                       <Text style={styles.errorText}>{item.downloadError}</Text>
                     )}
                     <View style={styles.cardActionRow}>
-                      {item.mediaUrl && (
+                      {item.mediaUrl ? (
                         <TouchableOpacity
                           onPress={() => handleDownloadTelegramItem(item)}
                           style={styles.openBtn}
@@ -404,6 +509,18 @@ export default function DownloadsScreen() {
                               ? t('retryDownloadBtn')
                               : t('downloadOfflineBtn')}
                           </Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <TouchableOpacity
+                          onPress={() => handleImportPendingFile(item)}
+                          style={styles.openBtn}
+                        >
+                          <Ionicons
+                            name="folder-open-outline"
+                            size={16}
+                            color={Palette.forestGreen}
+                          />
+                          <Text style={styles.openBtnText}>{t('pickDeviceFileBtn')}</Text>
                         </TouchableOpacity>
                       )}
                       <TouchableOpacity
@@ -453,7 +570,7 @@ export default function DownloadsScreen() {
                             {item.title}
                           </Text>
                           <Text style={styles.itemTeacher}>
-                            {item.teacherName || '@Mehabetu_aselefyah'} •{' '}
+                            {item.teacherName || '@UstazAbuzarhassenAbutolha'} •{' '}
                             {formatBytes(item.fileSizeBytes)}
                           </Text>
                         </View>
@@ -516,7 +633,7 @@ export default function DownloadsScreen() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{t('importManifestBtn')}</Text>
             <Text style={styles.modalSub}>
-              Paste a validated local catalog manifest JSON referencing only https://t.me/Mehabetu_aselefyah and relative paths.
+              Paste a validated local catalog manifest JSON referencing only https://t.me/UstazAbuzarhassenAbutolha and relative paths.
             </Text>
             <TextInput
               style={styles.modalTextArea}
@@ -525,7 +642,7 @@ export default function DownloadsScreen() {
                 setManifestJsonInput(txt);
                 setManifestFeedback(null);
               }}
-              placeholder='{"manifestVersion":1,"officialChannelUrl":"https://t.me/Mehabetu_aselefyah","silsilas":[],"lessons":[]}'
+              placeholder='{"manifestVersion":1,"officialChannelUrl":"https://t.me/UstazAbuzarhassenAbutolha","silsilas":[],"lessons":[]}'
               placeholderTextColor="#9CA3AF"
               multiline
               textAlignVertical="top"
@@ -637,6 +754,74 @@ const styles = StyleSheet.create({
   storageBarFill: {
     height: '100%',
     backgroundColor: Palette.forestGreen,
+  },
+  storageBigNum: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: Palette.forestGreen,
+    marginBottom: 8,
+  },
+  storageSummarySub: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.mutedText,
+    marginTop: 8,
+  },
+  segmentBox: {
+    flexDirection: 'row',
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+    backgroundColor: Palette.white,
+    borderRadius: Spacing.cardRadius,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    gap: 6,
+  },
+  segmentPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  segmentPillActive: {
+    backgroundColor: Palette.forestGreen,
+  },
+  segmentPillText: {
+    fontSize: Typography.fontSizes.xs + 1,
+    fontWeight: '700',
+    color: Palette.forestGreen,
+  },
+  segmentPillTextActive: {
+    color: Palette.white,
+  },
+  wifiCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Palette.white,
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    borderRadius: Spacing.cardRadius,
+    borderWidth: 1,
+    borderColor: Palette.border,
+  },
+  wifiTextWrap: {
+    flex: 1,
+  },
+  wifiTitle: {
+    fontSize: Typography.fontSizes.sm,
+    fontWeight: '700',
+    color: Palette.darkText,
+  },
+  wifiSub: {
+    fontSize: Typography.fontSizes.xs,
+    color: Palette.mutedText,
+    marginTop: 2,
   },
   filterScroll: {
     maxHeight: 46,

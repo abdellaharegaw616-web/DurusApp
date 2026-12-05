@@ -36,8 +36,8 @@ export interface AuthorizedBook {
 }
 
 /**
- * Placeholder books not verified from https://t.me/Mehabetu_aselefyah have been removed.
- * Kitab PDFs and audio lessons saved from https://t.me/Mehabetu_aselefyah are stored
+ * Placeholder books not verified from https://t.me/UstazAbuzarhassenAbutolha have been removed.
+ * Kitab PDFs and audio lessons saved from https://t.me/UstazAbuzarhassenAbutolha are stored
  * locally via telegramLessonService and managed in Telegram Lessons & Downloads.
  */
 export const AUTHORIZED_BOOKS: AuthorizedBook[] = [];

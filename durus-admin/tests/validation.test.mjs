@@ -12,14 +12,14 @@ import {
 } from '../src/lib/validation.ts';
 
 test('validateTelegramUrl accepts valid channel and post URLs', () => {
-  assert.equal(validateTelegramUrl('https://t.me/Mehabetu_aselefyah').valid, true);
-  assert.equal(validateTelegramUrl('https://t.me/Mehabetu_aselefyah/142').valid, true);
+  assert.equal(validateTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha').valid, true);
+  assert.equal(validateTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha/142').valid, true);
   assert.equal(validateTelegramUrl('').valid, true);
   assert.equal(validateTelegramUrl(null).valid, true);
 });
 
 test('validateTelegramUrl rejects non-Telegram or malformed URLs', () => {
-  assert.equal(validateTelegramUrl('http://t.me/Mehabetu_aselefyah').valid, false);
+  assert.equal(validateTelegramUrl('http://t.me/UstazAbuzarhassenAbutolha').valid, false);
   assert.equal(validateTelegramUrl('https://example.com/lesson.mp3').valid, false);
   assert.equal(validateTelegramUrl('https://t.me/ab').valid, false);
 });

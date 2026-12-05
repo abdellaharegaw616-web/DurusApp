@@ -57,14 +57,14 @@ function createFileBackedStorage(filePath) {
 }
 
 test('URL validation accepts valid Telegram channel and post URLs and rejects invalid links', () => {
-  const validPost = validateTelegramUrl('https://t.me/Mehabetu_aselefyah/142');
+  const validPost = validateTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha/142');
   assert.equal(validPost.isValid, true);
   assert.equal(validPost.isPostUrl, true);
   assert.equal(validPost.postId, '142');
-  assert.equal(validPost.originalUrl, 'https://t.me/Mehabetu_aselefyah/142');
-  assert.equal(validPost.normalizedUrl, 'https://t.me/mehabetu_aselefyah/142');
+  assert.equal(validPost.originalUrl, 'https://t.me/UstazAbuzarhassenAbutolha/142');
+  assert.equal(validPost.normalizedUrl, 'https://t.me/ustazabuzarhassenabutolha/142');
 
-  const validChannel = validateTelegramUrl('https://t.me/Mehabetu_aselefyah');
+  const validChannel = validateTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha');
   assert.equal(validChannel.isValid, true);
   assert.equal(validChannel.isPostUrl, false);
 
@@ -72,20 +72,20 @@ test('URL validation accepts valid Telegram channel and post URLs and rejects in
   assert.equal(validPrivate.isValid, true);
   assert.equal(validPrivate.normalizedUrl, 'https://t.me/c/123456789/45');
 
-  const validWebPreview = validateTelegramUrl('http://telegram.me/s/Mehabetu_aselefyah/142?single');
+  const validWebPreview = validateTelegramUrl('http://telegram.me/s/UstazAbuzarhassenAbutolha/142?single');
   assert.equal(validWebPreview.isValid, true);
-  assert.equal(validWebPreview.normalizedUrl, 'https://t.me/mehabetu_aselefyah/142');
+  assert.equal(validWebPreview.normalizedUrl, 'https://t.me/ustazabuzarhassenabutolha/142');
 
   for (const bad of [
     '',
     '   ',
     'not a url',
-    'https://example.com/Mehabetu_aselefyah/12',
-    'https://evil.com/t.me/Mehabetu_aselefyah/12',
+    'https://example.com/UstazAbuzarhassenAbutolha/12',
+    'https://evil.com/t.me/UstazAbuzarhassenAbutolha/12',
     'javascript:alert(1)',
-    'ftp://t.me/Mehabetu_aselefyah/12',
+    'ftp://t.me/UstazAbuzarhassenAbutolha/12',
     'https://t.me/',
-    'https://t.me/Mehabetu_aselefyah/not_a_number',
+    'https://t.me/UstazAbuzarhassenAbutolha/not_a_number',
     'https://t.me/c/abc/12',
   ]) {
     const res = validateTelegramUrl(bad);
@@ -93,8 +93,8 @@ test('URL validation accepts valid Telegram channel and post URLs and rejects in
   }
 
   assert.equal(
-    normalizeTelegramUrl('https://t.me/Mehabetu_aselefyah/99/'),
-    'https://t.me/mehabetu_aselefyah/99'
+    normalizeTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha/99/'),
+    'https://t.me/ustazabuzarhassenabutolha/99'
   );
 });
 
@@ -109,7 +109,7 @@ test('Direct download media URL validation rejects Telegram post URLs and non-HT
     false
   );
   assert.equal(
-    validateDownloadMediaUrl('https://t.me/Mehabetu_aselefyah/123').isValid,
+    validateDownloadMediaUrl('https://t.me/UstazAbuzarhassenAbutolha/123').isValid,
     false
   );
 });
@@ -121,7 +121,7 @@ test('Saving, loading, editing, deleting, and filtering Telegram lessons', async
 
   try {
     const created = await service.saveLesson({
-      telegramUrl: 'https://t.me/Mehabetu_aselefyah/101?single',
+      telegramUrl: 'https://t.me/UstazAbuzarhassenAbutolha/101?single',
       title: 'Kitab At-Tawheed — Lesson 1',
       teacherName: 'Ustaz Abu Juweyriyaa',
       category: 'manhaj',
@@ -130,12 +130,12 @@ test('Saving, loading, editing, deleting, and filtering Telegram lessons', async
       mediaUrl: 'https://cdn.example.org/tawheed-01.mp3',
     });
 
-    assert.equal(created.telegramUrl, 'https://t.me/Mehabetu_aselefyah/101?single');
-    assert.equal(created.normalizedUrl, 'https://t.me/mehabetu_aselefyah/101');
+    assert.equal(created.telegramUrl, 'https://t.me/UstazAbuzarhassenAbutolha/101?single');
+    assert.equal(created.normalizedUrl, 'https://t.me/ustazabuzarhassenabutolha/101');
     assert.equal(created.downloadStatus, 'none');
 
     const second = await service.saveLesson({
-      telegramUrl: 'https://t.me/Mehabetu_aselefyah/102',
+      telegramUrl: 'https://t.me/UstazAbuzarhassenAbutolha/102',
       title: 'Al-Usul Ath-Thalathah Notes',
       category: 'aqeedah',
       resourceType: 'pdf',
@@ -159,7 +159,7 @@ test('Saving, loading, editing, deleting, and filtering Telegram lessons', async
     });
     assert.equal(updated.title, 'Kitab At-Tawheed — Part 1 (Updated)');
     assert.equal(updated.category, 'aqeedah');
-    assert.equal(updated.telegramUrl, 'https://t.me/Mehabetu_aselefyah/101?single');
+    assert.equal(updated.telegramUrl, 'https://t.me/UstazAbuzarhassenAbutolha/101?single');
 
     const deleted = await service.deleteLesson(second.id);
     assert.equal(deleted?.id, second.id);
@@ -181,7 +181,7 @@ test('Duplicate Telegram URL prevention works across canonicalized variants', as
 
   try {
     const first = await service.saveLesson({
-      telegramUrl: 'https://t.me/Mehabetu_aselefyah/205',
+      telegramUrl: 'https://t.me/UstazAbuzarhassenAbutolha/205',
       title: 'Tafsir Surah Al-Fatihah',
       category: 'tafsir',
       resourceType: 'telegram_post',
@@ -190,7 +190,7 @@ test('Duplicate Telegram URL prevention works across canonicalized variants', as
     await assert.rejects(
       () =>
         service.saveLesson({
-          telegramUrl: 'http://telegram.me/s/mehabetu_aselefyah/205/?single',
+          telegramUrl: 'http://telegram.me/s/ustazabuzarhassenabutolha/205/?single',
           title: 'Duplicate Variant',
           category: 'tafsir',
           resourceType: 'telegram_post',
@@ -199,7 +199,7 @@ test('Duplicate Telegram URL prevention works across canonicalized variants', as
     );
 
     const second = await service.saveLesson({
-      telegramUrl: 'https://t.me/Mehabetu_aselefyah/206',
+      telegramUrl: 'https://t.me/UstazAbuzarhassenAbutolha/206',
       title: 'Fiqh of Purification',
       category: 'fiqh',
       resourceType: 'telegram_post',
@@ -208,13 +208,13 @@ test('Duplicate Telegram URL prevention works across canonicalized variants', as
     await assert.rejects(
       () =>
         service.updateLesson(second.id, {
-          telegramUrl: 'https://t.me/MEHABETU_ASELEFYAH/205',
+          telegramUrl: 'https://t.me/USTAZABUZARHASSENABUTOLHA/205',
         }),
       (err) => err instanceof TelegramLessonError && err.code === 'duplicate_url'
     );
 
     const selfUpdated = await service.updateLesson(first.id, {
-      telegramUrl: 'https://t.me/Mehabetu_aselefyah/205',
+      telegramUrl: 'https://t.me/UstazAbuzarhassenAbutolha/205',
       title: 'Tafsir Surah Al-Fatihah (Edited)',
     });
     assert.equal(selfUpdated.title, 'Tafsir Surah Al-Fatihah (Edited)');
@@ -231,7 +231,7 @@ test('Saved lessons persist across simulated app restarts and remain visible off
     // Session 1: save lesson and mark downloaded
     const session1 = createTelegramLessonService(createFileBackedStorage(dbFile));
     const saved = await session1.saveLesson({
-      telegramUrl: 'https://t.me/Mehabetu_aselefyah/310',
+      telegramUrl: 'https://t.me/UstazAbuzarhassenAbutolha/310',
       title: 'Riyad As-Salihin — Sincerity',
       teacherName: 'Ustaz Abu Nimr',
       category: 'hadith',
@@ -252,13 +252,13 @@ test('Saved lessons persist across simulated app restarts and remain visible off
     const loadedOffline = await session2.loadLessons();
     assert.equal(loadedOffline.length, 1);
     assert.equal(loadedOffline[0].title, 'Riyad As-Salihin — Sincerity');
-    assert.equal(loadedOffline[0].telegramUrl, 'https://t.me/Mehabetu_aselefyah/310');
+    assert.equal(loadedOffline[0].telegramUrl, 'https://t.me/UstazAbuzarhassenAbutolha/310');
     assert.equal(loadedOffline[0].downloadStatus, 'downloaded');
 
     // Missing file reconciliation keeps saved lesson intact while clearing stale download status
     const reconciled = await session2.reconcileMissingDownloads(async () => false);
     assert.equal(reconciled.length, 1);
-    assert.equal(reconciled[0].telegramUrl, 'https://t.me/Mehabetu_aselefyah/310');
+    assert.equal(reconciled[0].telegramUrl, 'https://t.me/UstazAbuzarhassenAbutolha/310');
     assert.equal(reconciled[0].downloadStatus, 'none');
     assert.equal(reconciled[0].localFileUri, undefined);
   } finally {
@@ -266,13 +266,13 @@ test('Saved lessons persist across simulated app restarts and remain visible off
   }
 });
 
-test('Official channel restriction allows only https://t.me/Mehabetu_aselefyah links', async () => {
+test('Official channel restriction allows only https://t.me/UstazAbuzarhassenAbutolha links', async () => {
   assert.equal(
-    isOfficialChannelTelegramUrl('https://t.me/Mehabetu_aselefyah/55'),
+    isOfficialChannelTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha/55'),
     true
   );
   assert.equal(
-    isOfficialChannelTelegramUrl('https://t.me/s/mehabetu_aselefyah/55'),
+    isOfficialChannelTelegramUrl('https://t.me/s/ustazabuzarhassenabutolha/55'),
     true
   );
   assert.equal(
@@ -301,13 +301,13 @@ test('Official channel restriction allows only https://t.me/Mehabetu_aselefyah l
     );
 
     const saved = await restrictedService.saveLesson({
-      telegramUrl: 'https://t.me/Mehabetu_aselefyah/77',
+      telegramUrl: 'https://t.me/UstazAbuzarhassenAbutolha/77',
       title: 'Channel Kitab PDF',
       teacherName: 'Channel Ustaz',
       category: 'tawheed',
       resourceType: 'pdf',
     });
-    assert.equal(saved.telegramUrl, 'https://t.me/Mehabetu_aselefyah/77');
+    assert.equal(saved.telegramUrl, 'https://t.me/UstazAbuzarhassenAbutolha/77');
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }

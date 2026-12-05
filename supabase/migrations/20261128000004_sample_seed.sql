@@ -86,7 +86,7 @@ VALUES
     'ar',
     'ar',
     2100, -- 35 mins
-    'https://t.me/Mehabetu_aselefyah',
+    'https://t.me/UstazAbuzarhassenAbutolha',
     'published',
     now() - interval '2 days',
     true
@@ -104,7 +104,7 @@ VALUES
     'ar',
     'ar',
     2520, -- 42 mins
-    'https://t.me/Mehabetu_aselefyah',
+    'https://t.me/UstazAbuzarhassenAbutolha',
     'published',
     now() - interval '1 day',
     true
@@ -122,7 +122,7 @@ VALUES
     'ar',
     'ar',
     1800, -- 30 mins
-    'https://t.me/Mehabetu_aselefyah',
+    'https://t.me/UstazAbuzarhassenAbutolha',
     'published',
     now() - interval '3 hours',
     false
