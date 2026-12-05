@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.nooralhuda.durus",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#14532D",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -39,7 +40,9 @@
       [
         "expo-audio",
         {
-          "enableBackgroundPlayback": true
+          "enableBackgroundPlayback": true,
+          "recordAudioAndroid": false,
+          "microphonePermission": false
         }
       ],
       "expo-sharing",
