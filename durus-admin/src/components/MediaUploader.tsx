@@ -139,12 +139,7 @@ export function MediaUploader({
     if (!window.confirm(`Remove "${item.filename}" from Storage and this lesson?`)) return;
     setError(null);
     setSuccessMsg(null);
-    const res = await removeLessonMediaAction(
-      item.id,
-      lessonId,
-      item.media_type,
-      item.storage_path
-    );
+    const res = await removeLessonMediaAction(item.id);
     if (!res.success) {
       setError(res.error || 'Failed to remove media.');
     } else {

@@ -2,8 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { verifyAdminAction, recordAuditLog } from '@/lib/auth';
-import { validateTelegramUrl, MEDIA_CONSTRAINTS } from '@/lib/validation';
+import { validateTelegramUrl, validateUploadFile, MEDIA_CONSTRAINTS } from '@/lib/validation';
 import type { LessonLanguage, MediaType, PublicationStatus } from '@/types/database';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface LessonFormInput {
   id?: string;
@@ -47,6 +49,24 @@ export async function saveLessonAction(input: LessonFormInput) {
   }
 
   const nowIso = new Date().toISOString();
+  let preservedPubDate: string | null = input.publication_status === 'published' ? nowIso : null;
+
+  if (input.id) {
+    if (!UUID_REGEX.test(input.id)) {
+      return { success: false, error: 'Invalid lesson identifier.' };
+    }
+    if (input.publication_status === 'published') {
+      const { data: existing } = await auth.supabase
+        .from('lessons')
+        .select('publication_date')
+        .eq('id', input.id)
+        .single();
+      if (existing?.publication_date) {
+        preservedPubDate = existing.publication_date;
+      }
+    }
+  }
+
   const payload = {
     title_en: input.title_en.trim(),
     title_ar: input.title_ar.trim(),
@@ -61,7 +81,7 @@ export async function saveLessonAction(input: LessonFormInput) {
     duration_seconds: Math.max(0, Math.floor(Number(input.duration_seconds) || 0)),
     telegram_post_url: tgCheck.normalized,
     publication_status: input.publication_status,
-    publication_date: input.publication_status === 'published' ? nowIso : null,
+    publication_date: preservedPubDate,
     is_featured: Boolean(input.is_featured),
     transcript_en: input.transcript_en?.trim() || null,
     transcript_ar: input.transcript_ar?.trim() || null,
@@ -199,10 +219,30 @@ export async function registerLessonMediaAction(input: {
   const auth = await verifyAdminAction();
   if (!auth.ok) return { success: false, error: auth.error };
 
+  if (!UUID_REGEX.test(input.lesson_id)) {
+    return { success: false, error: 'Invalid lesson identifier.' };
+  }
+
   const rules = MEDIA_CONSTRAINTS[input.media_type];
   if (!rules) return { success: false, error: 'Unsupported media type.' };
-  if (input.file_size <= 0 || input.file_size > rules.maxBytes) {
-    return { success: false, error: `File size violates the ${rules.maxLabel} limit.` };
+
+  // Server-side validation of extension, MIME type, and file size
+  const fileCheck = validateUploadFile(
+    { name: input.filename, type: input.mime_type, size: input.file_size },
+    input.media_type
+  );
+  if (!fileCheck.valid) {
+    return { success: false, error: fileCheck.error || 'Invalid file metadata.' };
+  }
+
+  const expectedFolder =
+    input.media_type === 'audio' ? 'audio/' : input.media_type === 'pdf' ? 'pdfs/' : 'images/';
+  if (
+    !input.storage_path.startsWith(expectedFolder) ||
+    input.storage_path.includes('..') ||
+    input.storage_path.includes('\\')
+  ) {
+    return { success: false, error: 'Invalid storage path.' };
   }
 
   const { data, error } = await auth.supabase
@@ -237,18 +277,28 @@ export async function registerLessonMediaAction(input: {
   return { success: true, media: data };
 }
 
-export async function removeLessonMediaAction(
-  mediaId: string,
-  lessonId: string,
-  mediaType: MediaType,
-  storagePath: string
-) {
+export async function removeLessonMediaAction(mediaId: string) {
   const auth = await verifyAdminAction();
   if (!auth.ok) return { success: false, error: auth.error };
 
-  const bucket = MEDIA_CONSTRAINTS[mediaType]?.bucket;
-  if (bucket && storagePath) {
-    await auth.supabase.storage.from(bucket).remove([storagePath]);
+  if (!UUID_REGEX.test(mediaId)) {
+    return { success: false, error: 'Invalid media identifier.' };
+  }
+
+  // Always resolve storage path and lesson ownership from the database, never trust client args
+  const { data: existing, error: fetchError } = await auth.supabase
+    .from('lesson_media')
+    .select('id, lesson_id, media_type, storage_path')
+    .eq('id', mediaId)
+    .single();
+
+  if (fetchError || !existing) {
+    return { success: false, error: 'Media record not found.' };
+  }
+
+  const bucket = MEDIA_CONSTRAINTS[existing.media_type as MediaType]?.bucket;
+  if (bucket && existing.storage_path) {
+    await auth.supabase.storage.from(bucket).remove([existing.storage_path]);
   }
 
   const { error } = await auth.supabase.from('lesson_media').delete().eq('id', mediaId);
@@ -257,13 +307,13 @@ export async function removeLessonMediaAction(
   }
 
   await recordAuditLog(auth.supabase, auth.admin.userId, 'DELETE_MEDIA', 'lesson_media', mediaId, {
-    lesson_id: lessonId,
-    media_type: mediaType,
-    storage_path: storagePath,
+    lesson_id: existing.lesson_id,
+    media_type: existing.media_type,
+    storage_path: existing.storage_path,
   });
 
-  revalidatePath(`/lessons/${lessonId}`);
-  revalidatePath(`/lessons/${lessonId}/preview`);
+  revalidatePath(`/lessons/${existing.lesson_id}`);
+  revalidatePath(`/lessons/${existing.lesson_id}/preview`);
   revalidatePath('/lessons');
   return { success: true };
 }

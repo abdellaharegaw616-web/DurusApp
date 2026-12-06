@@ -1,7 +1,8 @@
 import { MediaUrlValidationResult, TelegramUrlValidationResult } from '../types/telegramLesson';
 
-export const OFFICIAL_TELEGRAM_URL = 'https://t.me/UstazAbuzarhassenAbutolha';
-export const OFFICIAL_TELEGRAM_USERNAME = 'UstazAbuzarhassenAbutolha';
+export const OFFICIAL_TELEGRAM_URL = 'https://t.me/Abuzarehassenlmam';
+export const OFFICIAL_TELEGRAM_USERNAME = 'Abuzarehassenlmam';
+export const LIVE_TELEGRAM_URL = 'https://t.me/UstazAbuzarhassenAbutolha';
 export const TELEGRAM_CHANNEL_DEEP_LINK = `tg://resolve?domain=${OFFICIAL_TELEGRAM_USERNAME}`;
 
 const ALLOWED_TELEGRAM_HOSTS = new Set([

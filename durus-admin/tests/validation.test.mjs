@@ -12,14 +12,14 @@ import {
 } from '../src/lib/validation.ts';
 
 test('validateTelegramUrl accepts valid channel and post URLs', () => {
-  assert.equal(validateTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha').valid, true);
-  assert.equal(validateTelegramUrl('https://t.me/UstazAbuzarhassenAbutolha/142').valid, true);
+  assert.equal(validateTelegramUrl('https://t.me/Abuzarehassenlmam').valid, true);
+  assert.equal(validateTelegramUrl('https://t.me/Abuzarehassenlmam/142').valid, true);
   assert.equal(validateTelegramUrl('').valid, true);
   assert.equal(validateTelegramUrl(null).valid, true);
 });
 
 test('validateTelegramUrl rejects non-Telegram or malformed URLs', () => {
-  assert.equal(validateTelegramUrl('http://t.me/UstazAbuzarhassenAbutolha').valid, false);
+  assert.equal(validateTelegramUrl('http://t.me/Abuzarehassenlmam').valid, false);
   assert.equal(validateTelegramUrl('https://example.com/lesson.mp3').valid, false);
   assert.equal(validateTelegramUrl('https://t.me/ab').valid, false);
 });
@@ -56,6 +56,21 @@ test('validateUploadFile enforces size, extension, and MIME type rules', () => {
   assert.equal(
     validateUploadFile({ name: 'cover.webp', type: 'image/webp', size: 500_000 }, 'image').valid,
     true
+  );
+  // Empty 0-byte file rejected
+  assert.equal(
+    validateUploadFile({ name: 'empty.mp3', type: 'audio/mpeg', size: 0 }, 'audio').valid,
+    false
+  );
+  // Oversized PDF (> 50 MB) rejected
+  assert.equal(
+    validateUploadFile({ name: 'huge.pdf', type: 'application/pdf', size: 55 * 1024 * 1024 }, 'pdf').valid,
+    false
+  );
+  // Oversized image (> 10 MB) rejected
+  assert.equal(
+    validateUploadFile({ name: 'huge.png', type: 'image/png', size: 12 * 1024 * 1024 }, 'image').valid,
+    false
   );
 });
 

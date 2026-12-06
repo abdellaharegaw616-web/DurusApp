@@ -27,16 +27,21 @@ export default async function LessonPreviewPage({
   const pdf = lesson.lesson_media?.find((m) => m.media_type === 'pdf');
   const cover = lesson.lesson_media?.find((m) => m.media_type === 'image');
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const audioUrl = audio
-    ? `${supabaseUrl}/storage/v1/object/public/lesson-audio/${audio.storage_path}`
-    : null;
-  const pdfUrl = pdf
-    ? `${supabaseUrl}/storage/v1/object/public/lesson-pdfs/${pdf.storage_path}`
-    : null;
-  const coverUrl = cover
-    ? `${supabaseUrl}/storage/v1/object/public/lesson-images/${cover.storage_path}`
-    : null;
+  const resolveAdminPreviewUrl = async (bucket: string, storagePath?: string) => {
+    if (!storagePath) return null;
+    const { data: signed } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(storagePath, 3600);
+    if (signed?.signedUrl) return signed.signedUrl;
+    const { data: pub } = supabase.storage.from(bucket).getPublicUrl(storagePath);
+    return pub?.publicUrl || null;
+  };
+
+  const [audioUrl, pdfUrl, coverUrl] = await Promise.all([
+    resolveAdminPreviewUrl('lesson-audio', audio?.storage_path),
+    resolveAdminPreviewUrl('lesson-pdfs', pdf?.storage_path),
+    resolveAdminPreviewUrl('lesson-images', cover?.storage_path),
+  ]);
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
