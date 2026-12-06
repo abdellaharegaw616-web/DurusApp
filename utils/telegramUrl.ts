@@ -2,7 +2,7 @@ import { MediaUrlValidationResult, TelegramUrlValidationResult } from '../types/
 
 export const OFFICIAL_TELEGRAM_URL = 'https://t.me/Abuzarehassenlmam';
 export const OFFICIAL_TELEGRAM_USERNAME = 'Abuzarehassenlmam';
-export const LIVE_TELEGRAM_URL = 'https://t.me/UstazAbuzarhassenAbutolha';
+export const LIVE_TELEGRAM_URL = 'https://t.me/Abuzarehassenlmam';
 export const TELEGRAM_CHANNEL_DEEP_LINK = `tg://resolve?domain=${OFFICIAL_TELEGRAM_USERNAME}`;
 
 const ALLOWED_TELEGRAM_HOSTS = new Set([
@@ -104,7 +104,7 @@ export function validateTelegramUrl(rawUrl?: string | null): TelegramUrlValidati
       originalUrl: trimmed,
       isPostUrl: false,
       errorCode: 'invalid_path',
-      errorMessage: 'Include a Telegram channel or post path (for example https://t.me/UstazAbuzarhassenAbutolha/123).',
+      errorMessage: 'Include a Telegram channel or post path (for example https://t.me/Abuzarehassenlmam/123).',
     };
   }
 
@@ -197,7 +197,7 @@ export function validateTelegramUrl(rawUrl?: string | null): TelegramUrlValidati
 
 /**
  * Returns true only when the URL is a valid Telegram link belonging to
- * the official channel (https://t.me/UstazAbuzarhassenAbutolha).
+ * the official channel (https://t.me/Abuzarehassenlmam).
  */
 export function isOfficialChannelTelegramUrl(rawUrl?: string | null): boolean {
   const result = validateTelegramUrl(rawUrl);

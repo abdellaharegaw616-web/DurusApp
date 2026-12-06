@@ -203,7 +203,7 @@ export default function AudioPlayerScreen() {
         </View>
         <ErrorView
           title="No Audio Loaded"
-          message="Save an audio lesson from https://t.me/UstazAbuzarhassenAbutolha to play offline."
+          message="Save an audio lesson from https://t.me/Abuzarehassenlmam to play offline."
           onRetry={() => router.push('/telegram-lessons' as any)}
         />
       </SafeAreaView>

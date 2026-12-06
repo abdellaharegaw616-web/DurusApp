@@ -516,7 +516,7 @@ export default function LibraryScreen() {
               <EmptyView
                 icon="albums-outline"
                 title={t('libSectionSilsilas')}
-                subtitle="Assign a Silsila name when importing lessons from @UstazAbuzarhassenAbutolha to view ordered series here."
+                subtitle="Assign a Silsila name when importing lessons from @Abuzarehassenlmam to view ordered series here."
                 actionTitle={t('addTelegramLesson')}
                 onAction={() => router.push('/telegram-lessons' as any)}
               />

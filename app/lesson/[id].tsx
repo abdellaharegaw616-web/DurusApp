@@ -384,7 +384,7 @@ export default function LessonDetailsScreen() {
         <View style={styles.aboutCard}>
           <Text style={styles.aboutTitle}>{t('aboutLesson')}</Text>
           <Text style={styles.aboutDescription}>
-            {description || 'Saved from @UstazAbuzarhassenAbutolha for offline study.'}
+            {description || 'Saved from @Abuzarehassenlmam for offline study.'}
           </Text>
 
           {/* Scriptural Excerpt Quote Box */}

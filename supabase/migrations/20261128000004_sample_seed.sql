@@ -21,32 +21,20 @@ ON CONFLICT (key) DO UPDATE SET
   description_ar = EXCLUDED.description_ar,
   description_am = EXCLUDED.description_am;
 
--- 2. SEED TEACHERS
+-- 2. SEED TEACHER (Sheikh Abu Zarr Hassan - Abu Talha)
 INSERT INTO public.teachers (id, name_en, name_ar, name_am, role_en, role_ar, role_am, bio_en, bio_ar, bio_am)
 VALUES
   (
     't1000000-0000-0000-0000-000000000001',
-    'Abu Juweyriya',
-    'أبو جويرية',
-    'አቡ ጁወይሪያ',
-    'Teacher & Lecturer at Noor Al-Huda',
-    'أستاذ ومحاضر بمنصة نور الهدى',
-    'በኑር አል-ሁዳ መምህርና ተርጓሚ',
-    'Dedicated educator delivering systematic lessons in Aqeedah, Fiqh, and Hadith across multiple languages.',
-    'مربٍ وأستاذ يقدم دروساً منهجية في العقيدة والفقه والحديث بلغات متعددة.',
-    'በተለያዩ ቋንቋዎች አቂዳ፣ ፊቅህና ሀዲስን በስርአት የሚያስተምሩ መምህር።'
-  ),
-  (
-    't1000000-0000-0000-0000-000000000002',
-    'Sheikh Abdullah Al-Areefe',
-    'الشيخ عبد الله العريفي',
-    'ሼይኽ አብደላህ አል-አሪፊ',
-    'Senior Scholar of Tafsir & Usul',
-    'عالم التفسير والأصول',
-    'የተፍሲርና የኡሱል ምሁር',
-    'Senior scholar specializing in deep Quranic exegesis and principles of jurisprudence.',
-    'عالم جليل متخصص في تفسير كتاب الله وأصول الفقه.',
-    'በቁርአን ተፍሲርና በፊቅህ መርሆዎች ላይ ያተኮሩ ታዋቂ ምሁር።'
+    'Sheikh Abu Zarr Hassan (Abu Talha)',
+    'الشيخ أبي ذر بن حسن الولوي',
+    'ሸይኽ አቡ ዘር ሐሰን (አቡ ጦልሓ)',
+    'Scholar of Aqeedah, Tafsir, Nahw & Fiqh (Kombolcha)',
+    'مدرس العقيدة والتفسير والنحو والفقه',
+    'የዐቂዳ፣ የተፍሲር፣ የነሕውና የፊቅህ መምህር (ኮምቦልቻ)',
+    'Completed durus archive from https://t.me/Abuzarehassenlmam.',
+    'القناة التعليمية الرسمية للشيخ أبي طلحة أبي ذر بن حسن الإتيوبي الولوي.',
+    'በሸይኽ አቡ ዘር ሐሰን ተቀርተው የተጠናቀቁ ዱሩሶች (https://t.me/Abuzarehassenlmam)።'
   )
 ON CONFLICT (id) DO UPDATE SET
   name_en = EXCLUDED.name_en,
@@ -86,7 +74,7 @@ VALUES
     'ar',
     'ar',
     2100, -- 35 mins
-    'https://t.me/UstazAbuzarhassenAbutolha',
+    'https://t.me/Abuzarehassenlmam',
     'published',
     now() - interval '2 days',
     true
@@ -104,7 +92,7 @@ VALUES
     'ar',
     'ar',
     2520, -- 42 mins
-    'https://t.me/UstazAbuzarhassenAbutolha',
+    'https://t.me/Abuzarehassenlmam',
     'published',
     now() - interval '1 day',
     true
@@ -118,11 +106,11 @@ VALUES
     'بيان عملي لأحكام الطهارة وشروط الوضوء ونواقضه على هدي النبي المصطفى ﷺ.',
     'ትክክለኛው የውዱእ አደራረግ፣ የውዱእ ማፍረሻዎችና ለሶላት ዝግጅት በነብዩ (ሰ.ዐ.ወ) ፈለግ መሰረት።',
     'c1000000-0000-0000-0000-000000000003',
-    't1000000-0000-0000-0000-000000000002',
+    't1000000-0000-0000-0000-000000000001',
     'ar',
     'ar',
     1800, -- 30 mins
-    'https://t.me/UstazAbuzarhassenAbutolha',
+    'https://t.me/Abuzarehassenlmam',
     'published',
     now() - interval '3 hours',
     false

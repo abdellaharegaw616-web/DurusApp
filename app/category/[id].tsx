@@ -130,7 +130,7 @@ export default function CategoryDetailsScreen() {
       map.set(s.id, {
         id: s.id,
         title: sTitle,
-        teacherName: s.teacherName || '@UstazAbuzarhassenAbutolha',
+        teacherName: s.teacherName || '@Abuzarehassenlmam',
         totalExpected: s.totalLessons || 0,
         lessons: [],
       });
@@ -145,7 +145,7 @@ export default function CategoryDetailsScreen() {
         map.set(l.silsilaId, {
           id: l.silsilaId,
           title: l.silsilaId,
-          teacherName: l.teacherName || '@UstazAbuzarhassenAbutolha',
+          teacherName: l.teacherName || '@Abuzarehassenlmam',
           totalExpected: 0,
           lessons: [l],
         });
@@ -531,7 +531,7 @@ export default function CategoryDetailsScreen() {
               <EmptyView
                 icon="paper-plane-outline"
                 title={t('noLessonsFound')}
-                subtitle={`Import lessons, Kitab PDFs, and audio from https://t.me/UstazAbuzarhassenAbutolha into ${title}, or sync your Telegram result.json export.`}
+                subtitle={`Import lessons, Kitab PDFs, and audio from https://t.me/Abuzarehassenlmam into ${title}, or sync your Telegram result.json export.`}
                 actionTitle={t('addLessonPartBtn')}
                 onAction={() => setLessonModalVisible(true)}
               />

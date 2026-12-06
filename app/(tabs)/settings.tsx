@@ -107,7 +107,7 @@ export default function SettingsScreen() {
       await loadLocalStats();
       Alert.alert(
         res.channelName || 'Telegram Export',
-        `Imported ${res.importedSilsilas} series and ${res.importedLessons} lessons from @UstazAbuzarhassenAbutolha (${res.skippedDuplicates} duplicates skipped).`
+        `Imported ${res.importedSilsilas} series and ${res.importedLessons} lessons from @Abuzarehassenlmam (${res.skippedDuplicates} duplicates skipped).`
       );
     } catch (err: any) {
       Alert.alert(t('errorTitle'), err?.message || 'Could not import Telegram export.');
@@ -532,7 +532,7 @@ export default function SettingsScreen() {
             <TextInput
               style={[styles.authInput, { height: 140, textAlignVertical: 'top' }]}
               multiline
-              placeholder='{"manifestVersion": 1, "officialChannelUrl": "https://t.me/UstazAbuzarhassenAbutolha", "lessons": []}'
+              placeholder='{"manifestVersion": 1, "officialChannelUrl": "https://t.me/Abuzarehassenlmam", "lessons": []}'
               placeholderTextColor={Palette.mutedText}
               value={manifestInput}
               onChangeText={setManifestInput}

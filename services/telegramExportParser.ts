@@ -118,7 +118,7 @@ function cleanDisplayTitle(msg: any, text: string, fallbackName: string): string
 
 /**
  * Parses a Telegram Desktop chat export (`result.json`) into verified
- * `@UstazAbuzarhassenAbutolha` lessons, PDFs, audio tracks, and series.
+ * `@Abuzarehassenlmam` lessons, PDFs, audio tracks, and series.
  * Does not invent any post IDs, teachers, or titles not present in the export.
  */
 export function parseTelegramChannelExport(rawJson: string): ParsedTelegramExport {
@@ -211,12 +211,12 @@ export function parseTelegramChannelExport(rawJson: string): ParsedTelegramExpor
             teacherName,
             categoryKey: safeCategory,
             descriptionEn: teacherName
-              ? `Series by ${teacherName} (@UstazAbuzarhassenAbutolha)`
-              : 'Series from @UstazAbuzarhassenAbutolha',
-            descriptionAr: teacherName || '@UstazAbuzarhassenAbutolha',
+              ? `Series by ${teacherName} (@Abuzarehassenlmam)`
+              : 'Series from @Abuzarehassenlmam',
+            descriptionAr: teacherName || '@Abuzarehassenlmam',
             descriptionAm: teacherName
-              ? `በ${teacherName} የቀረበ ተከታታይ ትምህርት (@UstazAbuzarhassenAbutolha)`
-              : '@UstazAbuzarhassenAbutolha',
+              ? `በ${teacherName} የቀረበ ተከታታይ ትምህርት (@Abuzarehassenlmam)`
+              : '@Abuzarehassenlmam',
             telegramPostUrl: telegramUrl,
             totalLessons: 0,
             createdAt:

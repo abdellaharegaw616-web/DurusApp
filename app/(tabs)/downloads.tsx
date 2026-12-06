@@ -570,7 +570,7 @@ export default function DownloadsScreen() {
                             {item.title}
                           </Text>
                           <Text style={styles.itemTeacher}>
-                            {item.teacherName || '@UstazAbuzarhassenAbutolha'} •{' '}
+                            {item.teacherName || '@Abuzarehassenlmam'} •{' '}
                             {formatBytes(item.fileSizeBytes)}
                           </Text>
                         </View>
@@ -633,7 +633,7 @@ export default function DownloadsScreen() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{t('importManifestBtn')}</Text>
             <Text style={styles.modalSub}>
-              Paste a validated local catalog manifest JSON referencing only https://t.me/UstazAbuzarhassenAbutolha and relative paths.
+              Paste a validated local catalog manifest JSON referencing only https://t.me/Abuzarehassenlmam and relative paths.
             </Text>
             <TextInput
               style={styles.modalTextArea}
@@ -642,7 +642,7 @@ export default function DownloadsScreen() {
                 setManifestJsonInput(txt);
                 setManifestFeedback(null);
               }}
-              placeholder='{"manifestVersion":1,"officialChannelUrl":"https://t.me/UstazAbuzarhassenAbutolha","silsilas":[],"lessons":[]}'
+              placeholder='{"manifestVersion":1,"officialChannelUrl":"https://t.me/Abuzarehassenlmam","silsilas":[],"lessons":[]}'
               placeholderTextColor="#9CA3AF"
               multiline
               textAlignVertical="top"

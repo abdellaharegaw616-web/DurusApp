@@ -179,12 +179,12 @@ export default function BrowseScreen() {
       map.set(s.id, {
         id: s.id,
         title,
-        teacherName: s.teacherName || '@UstazAbuzarhassenAbutolha',
+        teacherName: s.teacherName || '@Abuzarehassenlmam',
         description:
           desc ||
           (s.teacherName
-            ? `Series by ${s.teacherName} • @UstazAbuzarhassenAbutolha`
-            : 'Series from @UstazAbuzarhassenAbutolha'),
+            ? `Series by ${s.teacherName} • @Abuzarehassenlmam`
+            : 'Series from @Abuzarehassenlmam'),
         categoryKey: s.categoryKey,
         totalExpected: s.totalLessons || 0,
         hasKitabPdf: Boolean(s.kitabPdfRelativePath || s.kitabPdfUrl),
@@ -208,12 +208,12 @@ export default function BrowseScreen() {
         map.set(l.silsilaId, {
           id: l.silsilaId,
           title: l.silsilaId,
-          teacherName: l.teacherName || '@UstazAbuzarhassenAbutolha',
+          teacherName: l.teacherName || '@Abuzarehassenlmam',
           description:
             l.description ||
             (l.teacherName
-              ? `Series by ${l.teacherName} • @UstazAbuzarhassenAbutolha`
-              : 'Series from @UstazAbuzarhassenAbutolha'),
+              ? `Series by ${l.teacherName} • @Abuzarehassenlmam`
+              : 'Series from @Abuzarehassenlmam'),
           categoryKey: catKey,
           totalExpected: 0,
           hasKitabPdf: l.resourceType === 'pdf' || l.resourceType === 'book',
@@ -354,7 +354,7 @@ export default function BrowseScreen() {
       await loadLocalCatalog();
       Alert.alert(
         res.channelName || 'Telegram Export',
-        `Imported ${res.importedSilsilas} series and ${res.importedLessons} items from @UstazAbuzarhassenAbutolha.`
+        `Imported ${res.importedSilsilas} series and ${res.importedLessons} items from @Abuzarehassenlmam.`
       );
     } catch (err: any) {
       Alert.alert(t('errorTitle'), err?.message || 'Invalid Telegram export JSON.');
@@ -448,7 +448,7 @@ export default function BrowseScreen() {
           />
         </View>
 
-        {/* Discovered Ustaz Filter Strip (@UstazAbuzarhassenAbutolha only) */}
+        {/* Discovered Ustaz Filter Strip (@Abuzarehassenlmam only) */}
         {discoveredTeachers.length > 0 && (
           <View style={styles.ustazStripWrap}>
             <ScrollView
@@ -559,7 +559,7 @@ export default function BrowseScreen() {
                   <EmptyView
                     icon="albums-outline"
                     title={t('silsilasTab')}
-                    subtitle="No series in this category yet. Create a Series or open the Category page to add audio and PDF lessons from @UstazAbuzarhassenAbutolha."
+                    subtitle="No series in this category yet. Create a Series or open the Category page to add audio and PDF lessons from @Abuzarehassenlmam."
                     actionTitle={t('newSeriesBtn')}
                     onAction={() => setSilsilaModalVisible(true)}
                   />
@@ -689,7 +689,7 @@ export default function BrowseScreen() {
                 <EmptyView
                   icon="albums-outline"
                   title={t('silsilasTab')}
-                  subtitle="Create a series or import a Telegram Desktop result.json export from https://t.me/UstazAbuzarhassenAbutolha."
+                  subtitle="Create a series or import a Telegram Desktop result.json export from https://t.me/Abuzarehassenlmam."
                   actionTitle={t('newSeriesBtn')}
                   onAction={() => setSilsilaModalVisible(true)}
                 />

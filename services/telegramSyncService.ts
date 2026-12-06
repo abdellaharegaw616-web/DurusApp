@@ -74,7 +74,7 @@ export const telegramSyncService = {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
-      const response = await fetch('https://t.me/s/UstazAbuzarhassenAbutolha', {
+      const response = await fetch('https://t.me/s/Abuzarehassenlmam', {
         method: 'GET',
         headers: { Accept: 'text/html' },
         signal: controller.signal,
@@ -118,7 +118,7 @@ export const telegramSyncService = {
           ? 'Channel verified online; media downloads are paused until Wi-Fi connects (Wi-Fi-only enabled).'
           : check.status === 'has_messages'
           ? 'Official channel reached.'
-          : 'Channel verified (@UstazAbuzarhassenAbutolha). Public Telegram web preview does not list message archives, and direct MTProto sync requires native crypto shims not bundled in Expo Go. Use "Import Telegram Export (result.json)" or Path A file import.',
+          : 'Channel verified (@Abuzarehassenlmam). Public Telegram web preview does not list message archives, and direct MTProto sync requires native crypto shims not bundled in Expo Go. Use "Import Telegram Export (result.json)" or Path A file import.',
         discoveredPostCount: lessons.length,
       });
     } catch (err: any) {
@@ -127,7 +127,7 @@ export const telegramSyncService = {
         lastSyncAt: new Date().toISOString(),
         lastSyncStatus: 'network_error',
         lastSyncMessage:
-          err?.message || 'Network check failed while reaching @UstazAbuzarhassenAbutolha.',
+          err?.message || 'Network check failed while reaching @Abuzarehassenlmam.',
         discoveredPostCount: lessons.length,
       });
     }
@@ -179,7 +179,7 @@ export const telegramSyncService = {
         lastSyncAt: new Date().toISOString(),
         lastSyncedMessageId: Math.max(prev.lastSyncedMessageId, maxPostId),
         lastSyncStatus: 'synced',
-        lastSyncMessage: `Imported ${res.importedSilsilas} series and ${res.importedLessons} posts from @UstazAbuzarhassenAbutolha (${res.skippedDuplicates} duplicates skipped).`,
+        lastSyncMessage: `Imported ${res.importedSilsilas} series and ${res.importedLessons} posts from @Abuzarehassenlmam (${res.skippedDuplicates} duplicates skipped).`,
         discoveredPostCount: lessons.length,
       });
 

@@ -102,7 +102,7 @@ export function createEmptyManifest(): LocalCatalogManifest {
 
 /**
  * Validates a raw JSON manifest string or object before importing or applying it.
- * Rejects malformed JSON, non-@UstazAbuzarhassenAbutolha Telegram URLs, and unsafe absolute/traversal paths.
+ * Rejects malformed JSON, non-@Abuzarehassenlmam Telegram URLs, and unsafe absolute/traversal paths.
  */
 export function validateCatalogManifest(
   rawInput: string | unknown

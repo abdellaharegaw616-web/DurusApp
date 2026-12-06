@@ -33,7 +33,7 @@ export function mapTelegramLessonToLesson(tg: SavedTelegramLesson): Lesson {
   const categoryKey: CategoryKey = VALID_CATEGORY_KEYS.has(tg.category as CategoryKey)
     ? (tg.category as CategoryKey)
     : 'aqeedah';
-  const teacherName = tg.teacherName || '@UstazAbuzarhassenAbutolha';
+  const teacherName = tg.teacherName || '@Abuzarehassenlmam';
   const teacherId = `tg_teacher_${teacherName.toLowerCase()}`;
   const sizeMb =
     tg.fileSizeBytes && tg.fileSizeBytes > 0
@@ -60,9 +60,9 @@ export function mapTelegramLessonToLesson(tg: SavedTelegramLesson): Lesson {
       nameEn: teacherName,
       nameAr: teacherName,
       nameAm: teacherName,
-      roleEn: 'Verified Telegram Channel (@UstazAbuzarhassenAbutolha)',
-      roleAr: 'قناة التيليجرام المعتمدة (@UstazAbuzarhassenAbutolha)',
-      roleAm: 'ኦፊሴላዊ የቴሌግራም ቻናል (@UstazAbuzarhassenAbutolha)',
+      roleEn: 'Verified Telegram Channel (@Abuzarehassenlmam)',
+      roleAr: 'قناة التيليجرام المعتمدة (@Abuzarehassenlmam)',
+      roleAm: 'ኦፊሴላዊ የቴሌግራም ቻናል (@Abuzarehassenlmam)',
       bioEn: '',
       bioAr: '',
       bioAm: '',

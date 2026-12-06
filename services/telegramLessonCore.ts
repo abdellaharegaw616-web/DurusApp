@@ -240,7 +240,7 @@ export function createTelegramLessonService(
     if (restrictToOfficialChannel && !isOfficialChannelTelegramUrl(rawUrl)) {
       throw new TelegramLessonError(
         'invalid_url',
-        'Only links from https://t.me/UstazAbuzarhassenAbutolha are allowed.'
+        'Only links from https://t.me/Abuzarehassenlmam are allowed.'
       );
     }
     return urlCheck;
