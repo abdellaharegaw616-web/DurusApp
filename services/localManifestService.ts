@@ -47,15 +47,49 @@ export const localManifestService = {
         ? initialChecked.manifest
         : createEmptyManifest();
 
-    const mergeBundledSilsilas = async (existing: LocalCatalogManifest): Promise<LocalCatalogManifest> => {
-      const existingIds = new Set(existing.silsilas.map((s) => s.id));
-      const missing = bundled.silsilas.filter((s) => !existingIds.has(s.id));
-      if (missing.length === 0) return existing;
+    const mergeBundledContent = async (existing: LocalCatalogManifest): Promise<LocalCatalogManifest> => {
+      const existingSilsilaIds = new Set(existing.silsilas.map((s) => s.id));
+      const missingSilsilas = bundled.silsilas.filter((s) => !existingSilsilaIds.has(s.id));
+
+      const existingLessonIds = new Set(existing.lessons.map((l) => l.id));
+      const missingLessons = bundled.lessons.filter((l) => !existingLessonIds.has(l.id));
+
+      if (missingSilsilas.length === 0 && missingLessons.length === 0) {
+        return existing;
+      }
+
       const merged: LocalCatalogManifest = {
         ...existing,
         officialChannelUrl: bundled.officialChannelUrl,
-        silsilas: [...existing.silsilas, ...missing],
+        silsilas: [...existing.silsilas, ...missingSilsilas],
+        lessons: [...existing.lessons, ...missingLessons],
       };
+
+      // Also ensure bundled lessons are present in telegramLessonService storage
+      if (missingLessons.length > 0) {
+        const currentSaved = await telegramLessonService.loadLessons();
+        const savedUrls = new Set(currentSaved.map((l) => l.normalizedUrl));
+        for (const entry of missingLessons) {
+          if (!savedUrls.has(entry.telegramPostUrl.toLowerCase())) {
+            try {
+              await telegramLessonService.saveLesson({
+                title: entry.title,
+                description: entry.description,
+                teacherName: entry.teacherName,
+                category: entry.category,
+                language: entry.language,
+                resourceType: entry.contentType,
+                telegramUrl: entry.telegramPostUrl,
+                silsilaId: entry.silsilaId,
+                partNumber: entry.partNumber,
+              });
+            } catch {
+              // Skip if already present or duplicate
+            }
+          }
+        }
+      }
+
       await persistManifestFile(merged);
       return merged;
     };
@@ -67,7 +101,7 @@ export const localManifestService = {
         const raw = await file.text();
         const checked = validateCatalogManifest(raw);
         if (checked.isValid && checked.manifest) {
-          return await mergeBundledSilsilas(checked.manifest);
+          return await mergeBundledContent(checked.manifest);
         }
       } catch {
         // Fall through to AsyncStorage / initial bundled manifest
@@ -80,12 +114,32 @@ export const localManifestService = {
       if (backupRaw) {
         const checked = validateCatalogManifest(backupRaw);
         if (checked.isValid && checked.manifest) {
-          return await mergeBundledSilsilas(checked.manifest);
+          return await mergeBundledContent(checked.manifest);
         }
       }
     } catch {}
 
     // 3. Seed from version-controlled JSON manifest
+    const initialSaved = await telegramLessonService.loadLessons();
+    if (initialSaved.length === 0 && bundled.lessons.length > 0) {
+      for (const entry of bundled.lessons) {
+        try {
+          await telegramLessonService.saveLesson({
+            title: entry.title,
+            description: entry.description,
+            teacherName: entry.teacherName,
+            category: entry.category,
+            language: entry.language,
+            resourceType: entry.contentType,
+            telegramUrl: entry.telegramPostUrl,
+            silsilaId: entry.silsilaId,
+            partNumber: entry.partNumber,
+          });
+        } catch {
+          // Ignore individual duplicates
+        }
+      }
+    }
     await persistManifestFile(bundled);
     return bundled;
   },

@@ -81,14 +81,14 @@ export default function HomeScreen() {
 
   const loadData = useCallback(async () => {
     try {
-      const [catResult, lessonResult, reconciledTg, manifestSilsilas, completedIds] =
+      const manifestSilsilas = await localManifestService.getSilsilas();
+      const [catResult, lessonResult, reconciledTg, completedIds] =
         await Promise.all([
           categoryService.fetchCategories(),
           lessonService.fetchPublishedLessons(),
           telegramLessonService.reconcileMissingDownloads((l) =>
             telegramMediaService.hasVerifiedLessonFile(l)
           ),
-          localManifestService.getSilsilas(),
           progressService.getCompletedLessonIds(),
         ]);
 

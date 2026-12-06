@@ -78,11 +78,11 @@ export default function BrowseScreen() {
   const [silsilaModalVisible, setSilsilaModalVisible] = useState(false);
 
   const loadLocalCatalog = useCallback(async () => {
-    const [lessons, silsilas, completed] = await Promise.all([
+    const silsilas = await localManifestService.getSilsilas();
+    const [lessons, completed] = await Promise.all([
       telegramLessonService.reconcileMissingDownloads((l) =>
         telegramMediaService.hasVerifiedLessonFile(l)
       ),
-      localManifestService.getSilsilas(),
       progressService.getCompletedLessonIds(),
     ]);
     setTelegramLessons(lessons);

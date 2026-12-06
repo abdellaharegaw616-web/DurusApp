@@ -1,27 +1,26 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
   ScrollView,
+  StyleSheet,
+  Text,
   TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { Ionicons } from '@expo/vector-icons';
 
-import { SearchInput } from '@/components/SearchInput';
 import { LessonCard } from '@/components/LessonCard';
+import { SearchInput } from '@/components/SearchInput';
 import { EmptyView } from '@/components/StateViews';
 
 import { Palette } from '@/constants/Colors';
-import { Typography, Spacing } from '@/constants/Theme';
+import { Spacing, Typography } from '@/constants/Theme';
 import { SAMPLE_CATEGORIES } from '@/constants/sampleData';
-import { lessonService, mapTelegramLessonToLesson } from '@/services/lessonService';
-import { telegramLessonService } from '@/services/telegramLessonService';
 import { useLanguage } from '@/i18n/LanguageContext';
-import { Lesson, SortOption, Teacher } from '@/types';
+import { lessonService } from '@/services/lessonService';
+import { SortOption } from '@/types';
 
 export default function SearchScreen() {
   const router = useRouter();
@@ -41,47 +40,25 @@ export default function SearchScreen() {
   );
   const [sortOption, setSortOption] = useState<SortOption>('order_asc');
   const [showSortMenu, setShowSortMenu] = useState(false);
-  const [allLessons, setAllLessons] = useState<Lesson[]>([]);
 
-  useFocusEffect(
-    useCallback(() => {
-      telegramLessonService
-        .loadLessons()
-        .then((saved) => setAllLessons(saved.map(mapTelegramLessonToLesson)))
-        .catch(() => {});
-    }, [])
-  );
-
-  const teachers = useMemo<Teacher[]>(() => {
-    const map = new Map<string, Teacher>();
-    for (const l of allLessons) {
-      if (!map.has(l.teacherId)) {
-        map.set(l.teacherId, l.teacher);
-      }
-    }
-    return Array.from(map.values());
-  }, [allLessons]);
+  const teachers = lessonService.getAllTeachers();
 
   const results = useMemo(() => {
-    let list = [...allLessons];
-    if (selectedCategory !== 'all') {
-      list = list.filter((l) => l.categoryKey === selectedCategory);
-    }
-    if (selectedTeacher !== 'all') {
-      list = list.filter((l) => l.teacherId === selectedTeacher);
-    }
-    if (query.trim().length > 0) {
-      const q = query.trim().toLowerCase();
-      list = list.filter(
-        (l) =>
-          l.titleEn.toLowerCase().includes(q) ||
-          l.teacher.nameEn.toLowerCase().includes(q) ||
-          l.descriptionEn.toLowerCase().includes(q) ||
-          (l.seriesName && l.seriesName.toLowerCase().includes(q))
-      );
-    }
-    return lessonService.sortLessons(list, sortOption);
-  }, [allLessons, query, selectedCategory, sortOption, selectedTeacher]);
+    return lessonService.searchLessons(
+      query,
+      selectedCategory,
+      sortOption,
+      selectedTeacher
+    );
+  }, [query, selectedCategory, sortOption, selectedTeacher]);
+
+  const popularKeywords = [
+    'Kitab At-Tawheed',
+    'Al-Usul Ath-Thalathah',
+    'Tafsir',
+    'Hadith',
+    'Sheikh Abu Zarr Hassan',
+  ];
 
   const hasActiveFilters =
     query.trim().length > 0 ||
@@ -171,68 +148,6 @@ export default function SearchScreen() {
         </View>
       )}
 
-      {/* Teacher / Ustaz Filter Chips */}
-      <View style={styles.chipsSection}>
-        <Text style={styles.chipSectionTitle}>{t('filterByTeacher')}</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          <TouchableOpacity
-            style={[
-              styles.filterChip,
-              selectedTeacher === 'all' && styles.filterChipActive,
-            ]}
-            onPress={() => setSelectedTeacher('all')}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                selectedTeacher === 'all' && styles.filterChipTextActive,
-              ]}
-            >
-              {t('allTeachers')}
-            </Text>
-          </TouchableOpacity>
-          {teachers.map((tch) => {
-            const isSelected = selectedTeacher === tch.id;
-            const name =
-              language === 'ar'
-                ? tch.nameAr
-                : language === 'am'
-                ? tch.nameAm
-                : tch.nameEn;
-
-            return (
-              <TouchableOpacity
-                key={tch.id}
-                style={[
-                  styles.filterChip,
-                  isSelected && styles.filterChipActive,
-                ]}
-                onPress={() => setSelectedTeacher(tch.id)}
-              >
-                <Ionicons
-                  name="person-outline"
-                  size={12}
-                  color={isSelected ? Palette.white : Palette.forestGreen}
-                  style={{ marginRight: 4 }}
-                />
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    isSelected && styles.filterChipTextActive,
-                  ]}
-                >
-                  {name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
-
       {/* Category Filter Chips */}
       <View style={styles.chipsSection}>
         <ScrollView
@@ -262,8 +177,8 @@ export default function SearchScreen() {
               language === 'ar'
                 ? cat.titleAr
                 : language === 'am'
-                ? cat.titleAm
-                : cat.titleEn;
+                  ? cat.titleAm
+                  : cat.titleEn;
 
             return (
               <TouchableOpacity
@@ -288,11 +203,32 @@ export default function SearchScreen() {
         </ScrollView>
       </View>
 
-      {/* Main Results */}
+      {/* Main Results or Popular suggestions */}
       <ScrollView
         contentContainerStyle={styles.resultsScroll}
         showsVerticalScrollIndicator={false}
       >
+        {query.trim().length === 0 && !hasActiveFilters && (
+          <View style={styles.popularWrap}>
+            <Text style={styles.popularTitle}>{t('popularTopics')}</Text>
+            <View style={styles.popularTagsContainer}>
+              {popularKeywords.map((kw) => (
+                <TouchableOpacity
+                  key={kw}
+                  onPress={() => setQuery(kw)}
+                  style={styles.popularTag}
+                >
+                  <Ionicons
+                    name="search-outline"
+                    size={12}
+                    color={Palette.forestGreen}
+                  />
+                  <Text style={styles.popularTagText}>{kw}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
 
         {/* Results summary & Active Filter Bar */}
         <View style={styles.summaryRow}>

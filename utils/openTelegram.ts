@@ -1,32 +1,48 @@
-import { Linking } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import {
-  buildTelegramDeepLink,
-  OFFICIAL_TELEGRAM_URL,
-  OFFICIAL_TELEGRAM_USERNAME,
-  TELEGRAM_CHANNEL_DEEP_LINK,
-  validateTelegramUrl,
-} from './telegramUrl';
+import { Linking, Platform } from 'react-native';
 
-export { OFFICIAL_TELEGRAM_URL, OFFICIAL_TELEGRAM_USERNAME, TELEGRAM_CHANNEL_DEEP_LINK };
+export const OFFICIAL_TELEGRAM_URL = 'https://t.me/Abuzarehassenlmam';
+export const OFFICIAL_TELEGRAM_USERNAME = 'Abuzarehassenlmam';
+export const LIVE_TELEGRAM_URL = 'https://t.me/UstazAbuzarhassenAbutolha';
+export const TELEGRAM_CHANNEL_DEEP_LINK = `tg://resolve?domain=${OFFICIAL_TELEGRAM_USERNAME}`;
 
 /**
- * Validates whether a given string is a genuine Telegram URL or safe tg:// deep link.
+ * Validates whether a given string is a genuine Telegram URL.
  */
 export function isValidTelegramUrl(url?: string | null): boolean {
   if (!url || typeof url !== 'string') return false;
   const trimmed = url.trim();
-  if (trimmed.startsWith('tg://resolve?') || trimmed.startsWith('tg://privatepost?')) {
-    return !/\s/.test(trimmed);
-  }
-  return validateTelegramUrl(trimmed).isValid;
+  // Enforce HTTPS t.me/username(/postId) or tg://resolve?domain=username
+  return (
+    /^https:\/\/t\.me\/[a-zA-Z0-9_]{3,}(?:\/\d+)?\/?$/.test(trimmed) ||
+    /^tg:\/\/resolve\?domain=[a-zA-Z0-9_]{3,}(?:&post=\d+)?$/.test(trimmed)
+  );
 }
 
 /**
  * Converts an HTTPS Telegram URL into a native app deep-link (tg://) if applicable.
+ * Supports channel links and individual post links:
+ * - https://t.me/Abuzarehassenlmam -> tg://resolve?domain=Abuzarehassenlmam
+ * - https://t.me/Abuzarehassenlmam/123 -> tg://resolve?domain=Abuzarehassenlmam&post=123
  */
 export function getTelegramDeepLink(url: string): string | null {
-  return buildTelegramDeepLink(url);
+  try {
+    const clean = url.trim();
+    if (clean.startsWith('tg://')) return clean;
+
+    const match = clean.match(/https?:\/\/t\.me\/([a-zA-Z0-9_]+)(?:\/([0-9]+))?/);
+    if (!match) return null;
+
+    const domain = match[1];
+    const postId = match[2];
+
+    if (postId) {
+      return `tg://resolve?domain=${domain}&post=${postId}`;
+    }
+    return `tg://resolve?domain=${domain}`;
+  } catch {
+    return null;
+  }
 }
 
 export interface TelegramOpenResult {
@@ -38,30 +54,16 @@ export interface TelegramOpenResult {
 }
 
 /**
- * Opens a specific validated lesson post when provided; otherwise opens the official channel.
- * Uses React Native's Linking API (native Telegram deep-link or HTTPS URL) with WebBrowser fallback.
- * Note: Telegram links are community post references and are NEVER treated as direct media URLs.
+ * Opens a specific verified lesson post when provided; otherwise opens the official channel.
+ * Uses native app deep-linking with fallback to external web browser.
+ * Note: Telegram links are community communication references and are NEVER treated as direct media URLs.
  */
 export async function openTelegramPost(postUrl?: string | null): Promise<TelegramOpenResult> {
-  const validation = postUrl ? validateTelegramUrl(postUrl) : null;
-  if (postUrl && (!validation || !validation.isValid)) {
-    return {
-      success: false,
-      openedUrl: postUrl.trim(),
-      isSpecificPost: false,
-      isNativeApp: false,
-      error: validation?.errorMessage || 'Invalid Telegram link.',
-    };
-  }
-
-  const targetWebUrl =
-    validation && validation.isValid && validation.openableUrl
-      ? validation.openableUrl
-      : OFFICIAL_TELEGRAM_URL;
+  const targetWebUrl = (postUrl && isValidTelegramUrl(postUrl)) ? postUrl.trim() : OFFICIAL_TELEGRAM_URL;
   const isSpecificPost = targetWebUrl !== OFFICIAL_TELEGRAM_URL;
   const nativeDeepLink = getTelegramDeepLink(targetWebUrl) || TELEGRAM_CHANNEL_DEEP_LINK;
 
-  // 1. Attempt Native Telegram App Link via React Native Linking API
+  // 1. Attempt Native Telegram App Link
   try {
     const canOpen = await Linking.canOpenURL(nativeDeepLink);
     if (canOpen) {
@@ -74,13 +76,27 @@ export async function openTelegramPost(postUrl?: string | null): Promise<Telegra
       };
     }
   } catch {
-    // Fall back to HTTPS URL when Telegram app is unavailable
+    // If canOpenURL throws or app is absent, fall back smoothly
   }
 
-  // 2. Fallback to React Native Linking API for HTTPS URL (works across iOS, Android, and Web)
+  // 2. Fallback to Web Browser
   try {
-    const canOpenWeb = await Linking.canOpenURL(targetWebUrl);
-    if (canOpenWeb) {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined') {
+        window.open(targetWebUrl, '_blank');
+      }
+    } else {
+      await WebBrowser.openBrowserAsync(targetWebUrl);
+    }
+    return {
+      success: true,
+      openedUrl: targetWebUrl,
+      isSpecificPost,
+      isNativeApp: false,
+    };
+  } catch (err: any) {
+    // 3. Fallback to OS system browser
+    try {
       await Linking.openURL(targetWebUrl);
       return {
         success: true,
@@ -88,34 +104,28 @@ export async function openTelegramPost(postUrl?: string | null): Promise<Telegra
         isSpecificPost,
         isNativeApp: false,
       };
+    } catch (finalErr: any) {
+      return {
+        success: false,
+        openedUrl: targetWebUrl,
+        isSpecificPost,
+        isNativeApp: false,
+        error: finalErr?.message || 'Could not open Telegram link',
+      };
     }
-  } catch {
-    // Fall back to Expo WebBrowser on native if Linking.canOpenURL rejects
-  }
-
-  // 3. Final fallback to Expo WebBrowser
-  try {
-    await WebBrowser.openBrowserAsync(targetWebUrl);
-    return {
-      success: true,
-      openedUrl: targetWebUrl,
-      isSpecificPost,
-      isNativeApp: false,
-    };
-  } catch (finalErr: any) {
-    return {
-      success: false,
-      openedUrl: targetWebUrl,
-      isSpecificPost,
-      isNativeApp: false,
-      error: finalErr?.message || 'Could not open Telegram link',
-    };
   }
 }
 
 /**
- * Opens the official Noor Al-Huda Telegram channel.
+ * Opens the official Sheikh Abu Zarr Hassan completed durus channel.
  */
-export async function openOfficialTelegram(): Promise<TelegramOpenResult> {
-  return openTelegramPost(OFFICIAL_TELEGRAM_URL);
+export async function openOfficialTelegram(): Promise<void> {
+  await openTelegramPost(OFFICIAL_TELEGRAM_URL);
+}
+
+/**
+ * Opens the daily live lessons channel of Sheikh Abu Zarr Hassan (Abu Talha).
+ */
+export async function openLiveTelegram(): Promise<void> {
+  await openTelegramPost(LIVE_TELEGRAM_URL);
 }
