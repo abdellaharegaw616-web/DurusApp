@@ -41,6 +41,25 @@ async function persistManifestFile(manifest: LocalCatalogManifest): Promise<void
 
 export const localManifestService = {
   async loadManifest(): Promise<LocalCatalogManifest> {
+    const initialChecked = validateCatalogManifest(initialManifestJson);
+    const bundled =
+      initialChecked.isValid && initialChecked.manifest
+        ? initialChecked.manifest
+        : createEmptyManifest();
+
+    const mergeBundledSilsilas = async (existing: LocalCatalogManifest): Promise<LocalCatalogManifest> => {
+      const existingIds = new Set(existing.silsilas.map((s) => s.id));
+      const missing = bundled.silsilas.filter((s) => !existingIds.has(s.id));
+      if (missing.length === 0) return existing;
+      const merged: LocalCatalogManifest = {
+        ...existing,
+        officialChannelUrl: bundled.officialChannelUrl,
+        silsilas: [...existing.silsilas, ...missing],
+      };
+      await persistManifestFile(merged);
+      return merged;
+    };
+
     // 1. Try local document directory JSON file first
     const file = getManifestFile();
     if (file && file.exists) {
@@ -48,7 +67,7 @@ export const localManifestService = {
         const raw = await file.text();
         const checked = validateCatalogManifest(raw);
         if (checked.isValid && checked.manifest) {
-          return checked.manifest;
+          return await mergeBundledSilsilas(checked.manifest);
         }
       } catch {
         // Fall through to AsyncStorage / initial bundled manifest
@@ -61,20 +80,14 @@ export const localManifestService = {
       if (backupRaw) {
         const checked = validateCatalogManifest(backupRaw);
         if (checked.isValid && checked.manifest) {
-          return checked.manifest;
+          return await mergeBundledSilsilas(checked.manifest);
         }
       }
     } catch {}
 
     // 3. Seed from version-controlled JSON manifest
-    const initialChecked = validateCatalogManifest(initialManifestJson);
-    const seed =
-      initialChecked.isValid && initialChecked.manifest
-        ? initialChecked.manifest
-        : createEmptyManifest();
-
-    await persistManifestFile(seed);
-    return seed;
+    await persistManifestFile(bundled);
+    return bundled;
   },
 
   async syncManifestWithSavedLessons(
