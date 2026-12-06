@@ -32,24 +32,27 @@ const NAV_ITEMS = [
   { href: '/audit-logs', label: 'Audit Logs', icon: ClipboardList },
 ];
 
-export function AdminShell({ adminEmail, adminName, children }: AdminShellProps) {
-  const pathname = usePathname();
-  const router = useRouter();
-  const [mobileOpen, setMobileOpen] = useState(false);
+interface SidebarContentProps {
+  pathname: string;
+  adminEmail: string;
+  adminName?: string | null;
+  onNavigate: () => void;
+  onSignOut: () => void;
+}
 
-  const handleSignOut = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push('/login');
-    router.refresh();
-  };
-
+function SidebarContent({
+  pathname,
+  adminEmail,
+  adminName,
+  onNavigate,
+  onSignOut,
+}: SidebarContentProps) {
   const isActive = (href: string) => {
     if (href === '/') return pathname === '/';
     return pathname.startsWith(href);
   };
 
-  const SidebarContent = () => (
+  return (
     <div className="flex flex-col h-full bg-forest text-white">
       {/* Brand */}
       <div className="px-6 py-5 border-b border-white/10">
@@ -75,7 +78,7 @@ export function AdminShell({ adminEmail, adminName, children }: AdminShellProps)
             <Link
               key={item.href}
               href={item.href}
-              onClick={() => setMobileOpen(false)}
+              onClick={onNavigate}
               className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                 active
                   ? 'bg-gold text-forest-dark font-semibold shadow-sm'
@@ -110,7 +113,7 @@ export function AdminShell({ adminEmail, adminName, children }: AdminShellProps)
           <p className="text-[11px] text-white/60 truncate">{adminEmail}</p>
         </div>
         <button
-          onClick={handleSignOut}
+          onClick={onSignOut}
           className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-red-500/20 text-xs font-medium text-white transition-colors cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
@@ -119,12 +122,31 @@ export function AdminShell({ adminEmail, adminName, children }: AdminShellProps)
       </div>
     </div>
   );
+}
+
+export function AdminShell({ adminEmail, adminName, children }: AdminShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleSignOut = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push('/login');
+    router.refresh();
+  };
 
   return (
     <div className="min-h-screen flex bg-cream">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
-        <SidebarContent />
+        <SidebarContent
+          pathname={pathname}
+          adminEmail={adminEmail}
+          adminName={adminName}
+          onNavigate={() => setMobileOpen(false)}
+          onSignOut={handleSignOut}
+        />
       </aside>
 
       {/* Mobile Drawer */}
@@ -142,7 +164,13 @@ export function AdminShell({ adminEmail, adminName, children }: AdminShellProps)
             >
               <X className="w-5 h-5" />
             </button>
-            <SidebarContent />
+            <SidebarContent
+              pathname={pathname}
+              adminEmail={adminEmail}
+              adminName={adminName}
+              onNavigate={() => setMobileOpen(false)}
+              onSignOut={handleSignOut}
+            />
           </aside>
         </div>
       )}

@@ -89,7 +89,6 @@ export default async function LessonPreviewPage({
         <div className="p-6 sm:p-8 space-y-6 bg-cream/40">
           {coverUrl && (
             <div className="rounded-xl overflow-hidden border border-forest/10 max-h-64 bg-white">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={coverUrl}
                 alt={lesson.title_en}
